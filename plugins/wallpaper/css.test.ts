@@ -84,7 +84,19 @@ describe("contrastCss", () => {
     expect(css).toContain("border:1px solid oklch(0.81 0 0 / 0.18)");
     expect(css).toContain("border-top:none;border-radius:0 0 14px 14px");
     expect(css).toContain("margin:calc(-1 * 14px) calc(14px - 4px) 0");
-    expect(css).toContain("padding:calc(14px + 4px) 8px 4px");
+    expect(css).toContain("padding:calc(14px + 4px) 4px 4px");
+  });
+
+  it("rounds the outer pickers' bottom corners concentric with the tray", () => {
+    const css = contrastCss(treatment, surface);
+    const first = `${PICKERS} > :first-child > :first-child`;
+    const last = `${PICKERS} > :last-child > :last-child`;
+    expect(css).toContain(
+      `:is(${first},${first} > *):is(button,[role=button],a[href]){border-bottom-left-radius:calc(14px - 5px);}`,
+    );
+    expect(css).toContain(
+      `:is(${last},${last} > *):is(button,[role=button],a[href]){border-bottom-right-radius:calc(14px - 5px);}`,
+    );
   });
 
   it("puts sections and recent threads on cards with the composer's radius and shadow", () => {

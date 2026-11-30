@@ -108,17 +108,28 @@ export function wallpaperCss(
   ].join("\n");
 }
 
-/** Space between the composer's edge and the tray: its top padding below the composer, and how far inside the corner curve its sides start. */
+/** How far inside the composer's corner curve the tray's sides start. */
 const TUCK_GAP_PX = 4;
-/** Horizontal padding inside the tray, around the picker buttons. */
-const TRAY_PADDING_PX = 8;
+/**
+ * Space around the picker buttons inside the tray: below the composer, and
+ * inside the tray's sides and bottom. It is the same on every side so the
+ * outer buttons' bottom corners can be concentric with the tray's.
+ */
+const TRAY_PADDING_PX = 4;
+/** Border width of the tray and cards. */
+const BORDER_PX = 1;
+/** The buttons, links, and button-role elements inside the tray. */
+const CONTROL = ":is(button,[role=button],a[href])";
 
 /**
  * Keeps the New thread text readable over the wallpaper with the composer's
  * own surface. The pickers sit in a frosted tray tucked under the composer:
  * its top reaches up behind the composer by the composer's corner radius, so
  * the two read as one object, and it is inset by that radius less
- * TUCK_GAP_PX so its sides start inside the composer's curve. Homepage
+ * TUCK_GAP_PX so its sides start inside the composer's curve. The first
+ * and last pickers round their outer bottom corner to the tray's inner radius
+ * less the padding, so their hover, pressed, and focus shapes nest in the
+ * tray's corners; their other corners keep the buttons' own radius. Homepage
  * sections and the compact layout's recent threads sit on frosted cards
  * with the same radius. Background, border, radius, and shadow are the
  * composer's computed values, so they follow the theme and anything that
@@ -130,13 +141,18 @@ export function contrastCss(treatment: Treatment, surface: ComposerSurface): str
   const backdrop = `blur(${BACKDROP_BLUR_PX}px) saturate(1.4)`;
   const frosted =
     `background-color:${fill};-webkit-backdrop-filter:${backdrop};backdrop-filter:${backdrop};` +
-    `border:1px solid ${surface.border};transition:background-color ${FADE_MS}ms ease;`;
+    `border:${BORDER_PX}px solid ${surface.border};transition:background-color ${FADE_MS}ms ease;`;
   const cards = `${SECTIONS},${RECENT}`;
+  const nestedRadius = `calc(${radius} - ${BORDER_PX + TRAY_PADDING_PX}px)`;
+  const first = `${PICKERS} > :first-child > :first-child`;
+  const last = `${PICKERS} > :last-child > :last-child`;
   return [
     `${COMPOSER}{z-index:1;}`,
     `${PICKERS}{position:relative;z-index:0;${frosted}border-top:none;border-radius:0 0 ${radius} ${radius};` +
       `margin:calc(-1 * ${radius}) calc(${radius} - ${TUCK_GAP_PX}px) 0;` +
-      `padding:calc(${radius} + ${TUCK_GAP_PX}px) ${TRAY_PADDING_PX}px ${TUCK_GAP_PX}px;}`,
+      `padding:calc(${radius} + ${TRAY_PADDING_PX}px) ${TRAY_PADDING_PX}px ${TRAY_PADDING_PX}px;}`,
+    `:is(${first},${first} > *)${CONTROL}{border-bottom-left-radius:${nestedRadius};}`,
+    `:is(${last},${last} > *)${CONTROL}{border-bottom-right-radius:${nestedRadius};}`,
     `${cards}{${frosted}border-radius:${radius};box-shadow:${surface.shadow};padding:12px 14px;}`,
     `@media (prefers-reduced-motion:reduce){:is(${PICKERS},${cards}){transition:none;}}`,
     `@media (prefers-reduced-transparency:reduce){:is(${PICKERS},${cards}){background-color:${surface.background};` +
