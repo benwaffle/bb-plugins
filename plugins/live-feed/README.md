@@ -48,8 +48,8 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
 - **Client.** `<run>.live.js` builds the stream URL from its own `src`, so it
   points at whichever bb origin served the page.
 - **End of a run.** A line whose object has `"done": true` ends the stream.
-  Ten minutes later, or when the thread is archived or deleted, or seven
-  days after `init`, the key is revoked and `<run>.live.js` is rewritten with
+  Ten minutes later, or when the thread is archived or deleted, or 24
+  hours after `init`, the key is revoked and `<run>.live.js` is rewritten with
   the run's events inline. The page then shows its final state with no
   network access.
 

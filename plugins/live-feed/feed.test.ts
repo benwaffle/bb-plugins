@@ -46,6 +46,14 @@ describe("readFeed", () => {
     ]);
   });
 
+  it("counts escaped bytes against the budget, not raw line length", async () => {
+    // Each line is about 2 KiB of escaped quotes; as an event inside a signal
+    // it encodes to about 4 KiB. Counting raw length would let 4 through.
+    await writeFile(feed, Array.from({ length: 10 }, () => JSON.stringify('"'.repeat(1000))).join("\n") + "\n");
+    const read = await readAll(START_OF_FEED, { maxEvents: 100, maxBytes: 6 * 1024 });
+    expect(read.events.length).toBe(2);
+  });
+
   it("keeps ids for lines it cannot deliver", async () => {
     await writeFile(feed, `not json\n"${"x".repeat(MAX_LINE_BYTES)}"\n{"ok":true}\n`);
     const read = await readAll();
@@ -84,7 +92,8 @@ describe("readFeed", () => {
     const limited = await readAll(START_OF_FEED, { maxEvents: 3, maxBytes: 1 << 30 });
     expect(limited.events.map((e) => e.id)).toEqual([1, 2, 3]);
     expect(limited.more).toBe(true);
-    const bytes = await readAll(START_OF_FEED, { maxEvents: 100, maxBytes: 10 });
+    // The budget counts each event as encoded JSON, about 40 bytes here.
+    const bytes = await readAll(START_OF_FEED, { maxEvents: 100, maxBytes: 60 });
     expect(bytes.events.map((e) => e.id)).toEqual([1, 2]);
   });
 });
