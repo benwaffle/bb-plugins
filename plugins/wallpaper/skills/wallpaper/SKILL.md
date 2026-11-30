@@ -8,7 +8,12 @@ description: "Set, show, or clear the image bb shows behind its thread and New t
 The wallpaper plugin shows one local image file behind a thread's timeline
 and the New thread screen. The image covers the pane and is centered. The text
 column, its composer footer, and wide Markdown tables keep the theme's solid
-background, so text stays readable. The image starts below the macOS title bar.
+background, so text stays readable. On the New thread screen, automatic text
+contrast measures the image and shades only the text that sits on it (the
+pickers under the composer, homepage sections, recent threads). It uses a
+feathered scrim, swaps to light or dark text when that suits the image, and
+adds a backdrop blur on busy images, enough for 4.5:1. Dim and blur still
+apply on top. The image starts below the macOS title bar.
 
 ## Commands
 
@@ -27,10 +32,10 @@ bb wallpaper clear [--json]
   - An omitted option keeps its current value.
   - Errors: `not_found`, `not_a_file`, `unsupported_type`, `too_large`,
     `relative_path`.
-- `show` prints `enabled`, `path`, `dim`, and `blur`. When the file can be
+- `show` prints `enabled`, `path`, `dim`, `blur`, and `autoContrast`. When the file can be
   served it also prints `hash` and `bytes`. When the stored path cannot be
   served it prints `error`. `--json` prints
-  `{"enabled","path","dim","blur","image":{"url","hash","mime","bytes"}|null,"error"}`.
+  `{"enabled","path","dim","blur","autoContrast","image":{"url","hash","mime","bytes"}|null,"error"}`.
 - `clear` drops the image path and keeps dim and blur.
 
 Open bb windows update as soon as a command finishes. When the image changes,
@@ -49,9 +54,12 @@ bb plugin rpc call wallpaper apply --input '{"path":"/abs/image.jpg","dim":20,"b
 ## Settings
 
 The plugin settings page has fields for **Show wallpaper**, **Image path**,
-**Dim (%)**, and **Blur (px)**. You can also set them with
-`bb plugin config wallpaper set <enabled|imagePath|dim|blur> <value>`.
-Turning **Show wallpaper** off keeps the path.
+**Dim (%)**, **Blur (px)**, and **Automatic text contrast** (on by default).
+You can also set them with
+`bb plugin config wallpaper set <enabled|imagePath|dim|blur|autoContrast> <value>`.
+Turning **Show wallpaper** off keeps the path. Turn **Automatic text
+contrast** off to show the image behind the New thread text unshaded, with
+only dim and blur.
 
 ## Constraints
 

@@ -51,14 +51,21 @@ export default function plugin(bb: BbPluginApi): void {
       experimental_schema: blurSchema,
       default: 0,
     },
+    autoContrast: {
+      type: "boolean",
+      label: "Automatic text contrast",
+      description:
+        "Measures the image behind the New thread text and shades just that text, so it stays readable over bright, dark, or busy images.",
+      default: true,
+    },
   });
   const images = createImageReader();
 
   settings.onChange(() => bb.realtime.publish(REALTIME_CHANNEL, null));
 
   async function state(): Promise<WallpaperState> {
-    const { enabled, imagePath, dim, blur } = await settings.get();
-    const base = { enabled, path: imagePath, dim, blur };
+    const { enabled, imagePath, dim, blur, autoContrast } = await settings.get();
+    const base = { enabled, path: imagePath, dim, blur, autoContrast };
     if (imagePath === "") return { ...base, image: null, error: null };
     try {
       const file = await images.describe(imagePath);
@@ -143,6 +150,7 @@ export default function plugin(bb: BbPluginApi): void {
       `path\t${value.path === "" ? "(none)" : value.path}`,
       `dim\t${value.dim}%`,
       `blur\t${value.blur}px`,
+      `autoContrast\t${value.autoContrast}`,
     ];
     if (value.image !== null) lines.push(`hash\t${value.image.hash}`, `bytes\t${value.image.bytes}`);
     if (value.error !== null) lines.push(`error\t${value.error}`);
@@ -181,7 +189,7 @@ export default function plugin(bb: BbPluginApi): void {
           },
         }),
         show: cliCommand({
-          summary: "Print the wallpaper's path, dim, blur, and content hash",
+          summary: "Print the wallpaper's path, dim, blur, automatic contrast, and content hash",
           options: jsonOption,
           async run(input) {
             return output(await state(), input.options.json);

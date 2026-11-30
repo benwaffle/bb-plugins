@@ -41,6 +41,7 @@ describe("wallpaper server", () => {
       path,
       dim: 30,
       blur: 4,
+      autoContrast: true,
       image: { url: `/api/v1/plugins/wallpaper/http/image?v=${hash}`, hash, mime: "image/jpeg", bytes: 5 },
       error: null,
     });
@@ -113,6 +114,18 @@ describe("wallpaper server", () => {
     expect(JSON.parse(cleared.stdout)).toMatchObject({ path: "", image: null, dim: 20, blur: 3 });
 
     expect((await harness.runCli(["apply", "a.jpg", "--dim", "81"], { cwd: dir })).exitCode).not.toBe(0);
+  });
+
+  it("turns automatic contrast off and on with its setting", async () => {
+    const harness = await load();
+    const path = await image("a.jpg", "a");
+    expect(((await harness.callRpc("apply", { path })) as WallpaperState).autoContrast).toBe(true);
+    await harness.setSettings({ autoContrast: false });
+    const off = (await harness.callRpc("get", null)) as WallpaperState;
+    expect(off).toMatchObject({ autoContrast: false, path, enabled: true });
+    expect((await harness.runCli(["show"])).stdout).toContain("autoContrast\tfalse");
+    await harness.setSettings({ autoContrast: true });
+    expect(((await harness.callRpc("get", null)) as WallpaperState).autoContrast).toBe(true);
   });
 
   it("rejects out-of-range settings", async () => {

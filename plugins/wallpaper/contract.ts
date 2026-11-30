@@ -8,6 +8,8 @@ export const stateSchema = z.object({
   path: z.string(),
   dim: z.number(),
   blur: z.number(),
+  /** Shade and recolour the New thread text so it stays readable over the image. */
+  autoContrast: z.boolean(),
   /** Present when the file at `path` exists and can be served. */
   image: z
     .object({ url: z.string(), hash: z.string(), mime: z.string(), bytes: z.number() })

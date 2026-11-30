@@ -46,8 +46,10 @@
     "app.tsx",
     "channel.ts",
     "contract.ts",
+    "contrast.ts",
     "css.ts",
     "image.ts",
+    "measure.ts",
     "model.ts"
   ],
   "scripts": {
