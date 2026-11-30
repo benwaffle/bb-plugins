@@ -36,7 +36,7 @@ function kvStore(bb: BbPluginApi): RunStore {
 }
 
 function hostOps(client: ReturnType<typeof createHostClient>): HostOps {
-  const target = (record: RunRecord) => ({ storageRoot: record.storageRoot, run: record.run });
+  const target = (record: RunRecord) => ({ storageRoot: record.storageRoot, thread: record.thread, run: record.run });
   const on = (record: RunRecord) => ({ hostId: record.hostId });
   return {
     init: (record, args) => client.call("init", { ...target(record), ...args }, on(record)),

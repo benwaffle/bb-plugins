@@ -3,7 +3,7 @@ import {
   type ExperimentalHostSignals,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { RUN_NAME_PATTERN } from "./names.js";
+import { RUN_NAME_PATTERN, THREAD_ID_PATTERN } from "./names.js";
 
 const runName = z.string().regex(RUN_NAME_PATTERN);
 const storageRoot = z.string().min(1).max(4096);
@@ -33,7 +33,7 @@ const feedReadSchema = z
   })
   .strict();
 
-const runTarget = { storageRoot, run: runName };
+const runTarget = { storageRoot, thread: z.string().regex(THREAD_ID_PATTERN), run: runName };
 
 /** Methods the server calls on the host that owns the thread's storage. */
 export const hostContract = defineRpcContract({

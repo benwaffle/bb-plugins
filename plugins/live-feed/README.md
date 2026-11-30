@@ -71,6 +71,10 @@ local-origin check rejects. A per-run key is the capability:
 - Run names match `[a-z0-9-]{1,64}`. Paths resolve under
   `<thread storage>/live/`. A symlinked `live/` directory or feed is refused;
   feeds are opened with `O_NOFOLLOW`.
+- The host entry enforces this itself, not trusting the server: every call
+  names a thread, and the host refuses any root that is not a normalized
+  `<data dir>/thread-storage/<that thread>` real directory before opening
+  anything under it.
 - Limits: 8 pages per run and 64 in total, 64 KiB per line, 64 MiB per feed,
   a heartbeat every 15 s, and streams idle for 30 minutes are closed
   (`EventSource` reconnects and resumes). The host watch stops when the last
