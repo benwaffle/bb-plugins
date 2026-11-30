@@ -1,7 +1,7 @@
 import type { BbPluginApi, PluginCliContext, PluginCliExecutionResult } from "@get-bb/plugin-sdk";
 import { hostContract, hostSignals } from "./contract.js";
 import { MAX_LINE_BYTES } from "./feed.js";
-import { isRunName, relativeRunFile, requireRunName } from "./names.js";
+import { isRunName, relativeRunFile, requireRunName, THREAD_ID_PATTERN } from "./names.js";
 import { LiveFeeds, type HostOps, type RunRecord, type RunStore } from "./runs.js";
 
 const KV_PREFIX = "run:";
@@ -112,8 +112,9 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
       const lastEventId = context.req.header("last-event-id") ?? query("after") ?? "0";
       const after = /^\d{1,15}$/.test(lastEventId) ? Number(lastEventId) : 0;
       const run = query("run");
+      const thread = query("thread");
       return feeds.openStream({
-        thread: query("thread"),
+        thread: thread !== null && THREAD_ID_PATTERN.test(thread) ? thread : null,
         run: run !== null && isRunName(run) ? run : null,
         key: query("key"),
         after,

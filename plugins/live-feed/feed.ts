@@ -127,7 +127,9 @@ export async function readFeed(
       if (line > skipThrough) {
         const event = parseFeedLine(line, chunk.subarray(start, newline));
         events.push(event);
-        bytes += "data" in event ? event.data.length : 0;
+        // Count the event as it is sent (JSON inside a signal or RPC result),
+        // where quotes and control characters in the data are escaped.
+        bytes += Buffer.byteLength(JSON.stringify(event));
       }
       start = newline + 1;
       if (full()) break;
