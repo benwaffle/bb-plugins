@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_LAYERS, PANELS, TEXT_BLOCKS, contrastCss, dropHidden, isEmpty, showImage, wallpaperCss } from "./css.js";
+import { COMPOSER, NO_LAYERS, PANELS, PICKERS, RECENT, SECTIONS, contrastCss, dropHidden, isEmpty, showImage, wallpaperCss } from "./css.js";
 
 const A = "/api/v1/plugins/wallpaper/http/image?v=aaaaaaaaaaaaaaaa";
 const B = "/api/v1/plugins/wallpaper/http/image?v=bbbbbbbbbbbbbbbb";
@@ -67,30 +67,40 @@ describe("contrastCss", () => {
     expect(wallpaperCss(layers, { dim: 0, blur: 0 })).not.toContain("data-new-thread-footer");
   });
 
-  it("puts a feathered theme scrim behind each text block without moving it", () => {
-    const css = contrastCss({ text: "theme", scrimAlpha: 0.4, backdropBlur: 0, contrast: 5 });
-    for (const block of TEXT_BLOCKS) expect(css).toContain(block);
-    expect(css).toContain("position:relative;isolation:isolate;");
-    expect(css).toContain("position:absolute;inset:-16px;z-index:-1;");
-    expect(css).toContain("color-mix(in srgb,var(--background) 40%,transparent)");
-    expect(css).toContain("backdrop-filter:none;");
-    expect(css).toContain("mask-composite:intersect");
-    expect(css).not.toContain("--foreground:");
-    expect(css).not.toMatch(/padding|margin/);
+  const surface = {
+    background: "oklch(0.22 0 0)",
+    border: "oklch(0.81 0 0 / 0.18)",
+    radius: "14px",
+    shadow: "rgb(0 0 0 / 0.18) 0px 1px 2px 0px",
+  };
+  const treatment = { alpha: 0.86, contrast: 6 };
+
+  it("tucks the pickers into a frosted tray of the composer's surface", () => {
+    const css = contrastCss(treatment, surface);
+    expect(css).toContain(`${COMPOSER}{z-index:1;}`);
+    expect(css).toContain(`${PICKERS}{position:relative;z-index:0;`);
+    expect(css).toContain("background-color:color-mix(in srgb,oklch(0.22 0 0) 86%,transparent)");
+    expect(css).toContain("backdrop-filter:blur(16px) saturate(1.4)");
+    expect(css).toContain("border:1px solid oklch(0.81 0 0 / 0.18)");
+    expect(css).toContain("border-top:none;border-radius:0 0 14px 14px");
+    expect(css).toContain("margin:calc(-1 * 14px) calc(14px - 4px) 0");
+    expect(css).toContain("padding:calc(14px + 4px) 8px 4px");
   });
 
-  it("blurs and recolours for an inverted treatment, except with reduced transparency", () => {
-    const css = contrastCss({ text: "light", scrimAlpha: 0.25, backdropBlur: 16, contrast: 5 });
-    expect(css).toContain("background-color:rgb(0 0 0 / 0.25)");
-    expect(css).toContain("backdrop-filter:blur(16px)");
-    expect(css).toContain("@media not (prefers-reduced-transparency:reduce)");
-    expect(css).toContain("--foreground:rgb(247 247 247)");
-    expect(css).toContain("color-scheme:dark");
-    expect(css).toMatch(/@media \(prefers-reduced-transparency:reduce\)\{[^}]*::before\{[^}]*background-color:var\(--background\)/);
+  it("puts sections and recent threads on cards with the composer's radius and shadow", () => {
+    const css = contrastCss(treatment, surface);
+    expect(css).toContain(`${SECTIONS},${RECENT}{`);
+    expect(css).toContain("border-radius:14px;box-shadow:rgb(0 0 0 / 0.18) 0px 1px 2px 0px;");
+  });
+
+  it("falls back to the opaque composer surface with reduced transparency", () => {
+    expect(contrastCss(treatment, surface)).toMatch(
+      /@media \(prefers-reduced-transparency:reduce\)\{[^{]*\{background-color:oklch\(0\.22 0 0\);[^}]*backdrop-filter:none;\}\}/,
+    );
   });
 
   it("is appended to the wallpaper stylesheet", () => {
-    const css = wallpaperCss(layers, { dim: 0, blur: 0 }, { text: "dark", scrimAlpha: 0.1, backdropBlur: 0, contrast: 5 });
-    expect(css).toContain("--foreground:rgb(31 31 31)");
+    const css = wallpaperCss(layers, { dim: 0, blur: 0 }, { treatment, surface });
+    expect(css).toContain("border-radius:0 0 14px 14px");
   });
 });
