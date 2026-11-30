@@ -4,6 +4,11 @@ import type { FeedEvent } from "./feed.js";
 export const HEARTBEAT_MS = 15_000;
 /** A stream with no events for this long is closed; EventSource reconnects. */
 export const IDLE_TIMEOUT_MS = 30 * 60_000;
+/**
+ * The most bytes a page may leave unread. A page that falls this far behind
+ * is disconnected; EventSource reconnects and resumes from its last event.
+ */
+export const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 /** Pages wait this long before reconnecting after a dropped connection. */
 const RETRY_MS = 2_000;
 
@@ -46,10 +51,12 @@ export function openSseStream(options: {
   now?: () => number;
   heartbeatMs?: number;
   idleTimeoutMs?: number;
+  maxQueuedBytes?: number;
 }): SseStream {
   const now = options.now ?? (() => Date.now());
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
   const idleTimeoutMs = options.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
+  const maxQueuedBytes = options.maxQueuedBytes ?? MAX_QUEUED_BYTES;
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   let closed = false;
   let lastEventAt = now();
@@ -62,7 +69,8 @@ export function openSseStream(options: {
     options.onClose();
   };
 
-  const body = new ReadableStream<Uint8Array>({
+  const body = new ReadableStream<Uint8Array>(
+    {
     start(streamController) {
       controller = streamController;
       streamController.enqueue(encoder.encode(`retry: ${RETRY_MS}\n\n`));
@@ -78,7 +86,9 @@ export function openSseStream(options: {
     cancel() {
       finish();
     },
-  });
+    },
+    { highWaterMark: maxQueuedBytes, size: (chunk) => chunk.byteLength },
+  );
 
   const stream = {
     response: new Response(body, { status: 200, headers: options.headers }),
@@ -88,8 +98,15 @@ export function openSseStream(options: {
     send(text: string, meta?: { heartbeat: boolean }) {
       if (closed || controller === null) return;
       if (meta?.heartbeat !== true) lastEventAt = now();
+      const bytes = encoder.encode(text);
+      // desiredSize is the room left under highWaterMark; below zero means
+      // the page is not reading fast enough.
+      if ((controller.desiredSize ?? 0) - bytes.byteLength < 0) {
+        stream.close();
+        return;
+      }
       try {
-        controller.enqueue(encoder.encode(text));
+        controller.enqueue(bytes);
       } catch {
         finish();
       }

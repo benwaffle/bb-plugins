@@ -3,6 +3,7 @@ import { frozenClientSource, liveClientSource } from "./client.js";
 import { hashKey, keyMatches, mintKey } from "./keys.js";
 import { isRunName, relativeRunFile, requireRunName, runPaths } from "./names.js";
 import { controlFrame, eventFrame, openSseStream } from "./sse.js";
+import { REPLAY_MAX_BYTES, trimReplay } from "./runs.js";
 
 describe("run names", () => {
   it("accepts lowercase letters, digits and dashes up to 64 characters", () => {
@@ -95,5 +96,25 @@ describe("sse stream", () => {
     expect(closed).toBe(1);
     stream.close();
     expect(closed).toBe(1);
+  });
+});
+
+describe("slow pages", () => {
+  it("disconnects a page that leaves too much unread", async () => {
+    let closed = 0;
+    const stream = openSseStream({ headers: {}, onClose: () => (closed += 1), maxQueuedBytes: 1024, heartbeatMs: 60_000 });
+    for (let i = 0; i < 100 && !stream.closed; i += 1) stream.send(`data: ${"x".repeat(100)}\n\n`);
+    expect(stream.closed).toBe(true);
+    expect(closed).toBe(1);
+  });
+});
+
+describe("replay budget", () => {
+  it("keeps the newest events within the byte budget", () => {
+    const events = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, data: `"${"z".repeat(60_000)}"`, done: false }));
+    const kept = trimReplay(events);
+    expect(kept.at(-1)!.id).toBe(300);
+    expect(kept.length).toBeLessThan(300);
+    expect(kept.reduce((sum, event) => sum + ("data" in event ? event.data.length : 0), 0)).toBeLessThanOrEqual(REPLAY_MAX_BYTES);
   });
 });

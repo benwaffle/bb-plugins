@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { ExperimentalHostWatchListener } from "@get-bb/plugin-sdk/host";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHostEntry } from "./host.js";
-import { DONE_GRACE_MS, MAX_STREAMS_PER_RUN } from "./runs.js";
+import { createHostEntry, threadStorageBase } from "./host.js";
+import { DONE_GRACE_MS, MAX_STREAMS_PER_RUN, REVOKED_RECORD_TTL_MS } from "./runs.js";
 import plugin from "./server.js";
 
 const HOST = "host-1";
@@ -50,7 +50,7 @@ async function load() {
       return await handler(call.input, {
         signal: call.signal ?? new AbortController().signal,
         lifecycle: { signal: lifecycle.signal },
-        experimental_paths: { dataDir: root, tempDir: root },
+        experimental_paths: { dataDir: hostDataDir(), tempDir: base },
         experimental_emitSignal: (name: string, payload: unknown) =>
           fake.harness.experimental_emitHostSignal(HOST, name, payload),
         experimental_watch: async (options: { rootPath: string }, listener: ExperimentalHostWatchListener) => {
@@ -84,6 +84,9 @@ async function load() {
     },
   };
 }
+
+/** A daemon data directory laid out as bb does: plugins/<id>/host-data beside thread-storage. */
+const hostDataDir = () => join(base, "plugins", "live-feed", "host-data");
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -197,6 +200,7 @@ describe("stream route", () => {
       harness.fetchHttp("GET", streamUrl(other.key, "build")),
       harness.fetchHttp("GET", streamUrl(key, "build", "thr_other")),
       harness.fetchHttp("GET", streamUrl(key, "../build")),
+      harness.fetchHttp("GET", streamUrl(key, "build", "../thr_test")),
     ]);
     for (const response of responses) {
       expect(response.status).toBe(404);
@@ -280,6 +284,12 @@ describe("stream route", () => {
     expect((await harness.fetchHttp("GET", streamUrl(key))).status).toBe(404);
     expect((await cli("send", "build", "{}")).exitCode).toBe(1);
     expect((await cli("status", "build")).stdout).toContain("ended");
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + REVOKED_RECORD_TTL_MS + DONE_GRACE_MS + 2000);
+    await harness.runSchedule("sweep-expired");
+    vi.useRealTimers();
+    expect((await cli("status", "build")).exitCode).toBe(1);
   });
 
   it("caps concurrent pages per run and stops watching when the last page leaves", async () => {
@@ -348,6 +358,27 @@ describe("stream route", () => {
     await stream.cancel();
   });
 
+  it("fills a gap larger than one host read in batches the contract allows", async () => {
+    const { harness, cli } = await load();
+    const { key } = await initRun(cli);
+    const stream = frames(await harness.fetchHttp("GET", streamUrl(key)));
+    await stream.until((seen) => seen.some((frame) => frame.event === "caught-up"));
+    const total = 12_000;
+    await appendFile(join(root, "live", "build.jsonl"), Array.from({ length: total }, (_, i) => `{"n":${i + 1}}`).join("\n") + "\n");
+    const { watchId } = harness.experimental_hostRpcCalls.find((call) => call.method === "watch")!.input as { watchId: string };
+    await harness.experimental_emitHostSignal(HOST, "events", {
+      watchId,
+      events: [{ id: total, data: `{"n":${total}}`, done: false }],
+      cursor: { offset: 0, line: total },
+      reset: false,
+      capped: false,
+    });
+    await stream.until((seen) => seen.filter((frame) => frame.event === "message").length === total, 10_000);
+    const reads = harness.experimental_hostRpcCalls.filter((call) => call.method === "read").map((call) => (call.input as { maxEvents: number }).maxEvents);
+    expect(Math.max(...reads)).toBeLessThanOrEqual(10_000);
+    await stream.cancel();
+  });
+
   it("closes every stream and watch when the plugin is disposed", async () => {
     const { harness, cli, stop } = await load();
     const { key } = await initRun(cli);
@@ -364,7 +395,9 @@ describe("stream route", () => {
 describe("host entry confinement", () => {
   const entry = createHostEntry();
   const call = (method: "init" | "read", input: Record<string, unknown>) =>
-    (entry.handlers[method] as (input: unknown, context: unknown) => Promise<unknown>)(input, {});
+    (entry.handlers[method] as (input: unknown, context: unknown) => Promise<unknown>)(input, {
+      experimental_paths: { dataDir: hostDataDir(), tempDir: base },
+    });
   const init = (storageRoot: string, thread = THREAD) =>
     call("init", { storageRoot, thread, run: "build", reset: false, client: "" });
 
@@ -378,6 +411,31 @@ describe("host entry confinement", () => {
     await expect(
       call("read", { storageRoot: "/etc", thread: "thr_etc", run: "passwd", cursor: { offset: 0, line: 0 }, skipThrough: 0, maxEvents: 1 }),
     ).rejects.toThrow(/thread's storage/);
+  });
+
+  it("derives thread storage from the host's own data directory", () => {
+    expect(threadStorageBase("/d/plugins/live-feed/host-data")).toBe("/d/thread-storage");
+    expect(() => threadStorageBase("/d/elsewhere")).toThrow(/layout/);
+  });
+
+  it("refuses a root on another data directory even when its shape is right", async () => {
+    const other = join(base, "other-daemon", "thread-storage", THREAD);
+    await mkdir(other, { recursive: true });
+    await expect(init(other)).rejects.toThrow(/on this host/);
+  });
+
+  it("catches a symlink higher up the path", async () => {
+    const real = join(base, "real-storage");
+    await mkdir(join(real, THREAD), { recursive: true });
+    await rm(join(base, "thread-storage"), { recursive: true, force: true });
+    await symlink(real, join(base, "thread-storage"));
+    await expect(init(root)).resolves.toBeDefined();
+    // The storage directory itself moved behind a symlink to outside the base.
+    await rm(join(real, THREAD), { recursive: true, force: true });
+    const outside = join(base, "outside");
+    await mkdir(outside);
+    await symlink(outside, join(real, THREAD));
+    await expect(init(root)).rejects.toThrow(/plain directory|resolves outside/);
   });
 
   it("refuses a thread storage directory that is a symlink", async () => {

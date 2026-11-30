@@ -12,7 +12,13 @@ export const MAX_STREAMS_TOTAL = 64;
 /** How long a finished run stays live before its key is revoked. */
 export const DONE_GRACE_MS = 10 * 60_000;
 /** The longest a key stays valid, finished or not. */
-export const MAX_KEY_AGE_MS = 7 * 24 * 60 * 60_000;
+export const MAX_KEY_AGE_MS = 24 * 60 * 60_000;
+/** How long a revoked run's record is kept before it is deleted. */
+export const REVOKED_RECORD_TTL_MS = 3 * 24 * 60 * 60_000;
+/** Replay bytes kept per run, below the per-page queue limit in sse.ts. */
+export const REPLAY_MAX_BYTES = 8 * 1024 * 1024;
+/** The most events one host read may return (the host contract's limit). */
+const HOST_READ_MAX_EVENTS = 10_000;
 const READ_BATCH = 5_000;
 
 /** What the plugin stores per run. The key itself is never stored. */
@@ -194,7 +200,10 @@ export class LiveFeeds {
   async sweep(): Promise<void> {
     const now = this.now();
     for (const record of await this.options.store.list()) {
-      if (record.revokedAt !== null) continue;
+      if (record.revokedAt !== null) {
+        if (now - record.revokedAt >= REVOKED_RECORD_TTL_MS) await this.options.store.delete(record.thread, record.run);
+        continue;
+      }
       const expired = now - record.createdAt >= MAX_KEY_AGE_MS;
       const graceOver = record.doneAt !== null && now - record.doneAt >= DONE_GRACE_MS;
       if (expired || graceOver) {
@@ -340,8 +349,7 @@ export class LiveFeeds {
     for (;;) {
       const read = await this.options.host.read(record, { cursor, skipThrough: 0, maxEvents: READ_BATCH });
       if (!read.exists) break;
-      events = events.concat(read.events);
-      if (events.length > REPLAY_MAX_EVENTS) events = events.slice(events.length - REPLAY_MAX_EVENTS);
+      events = trimReplay(events.concat(read.events));
       const advanced = read.cursor.offset !== cursor.offset;
       cursor = read.cursor;
       if (!read.more || !advanced || read.capped) break;
@@ -385,12 +393,7 @@ export class LiveFeeds {
     if (events[0]!.id !== feed.lastId + 1) {
       // A batch went missing between host and server. Read the gap straight
       // from the file so every page still sees every line in order.
-      const gap = await this.options.host.read(feed.record, {
-        cursor: feed.cursor,
-        skipThrough: feed.lastId,
-        maxEvents: events[0]!.id - feed.lastId - 1,
-      });
-      events = gap.events.concat(events).filter((event) => event.id > feed.lastId);
+      events = (await this.readGap(feed, events[0]!.id - 1)).concat(events).filter((event) => event.id > feed.lastId);
     }
     let sawDone = false;
     for (const event of events) {
@@ -400,11 +403,31 @@ export class LiveFeeds {
       if ("done" in event && event.done) sawDone = true;
     }
     feed.cursor = payload.cursor;
-    if (feed.recent.length > REPLAY_MAX_EVENTS) feed.recent.splice(0, feed.recent.length - REPLAY_MAX_EVENTS);
+    feed.recent = trimReplay(feed.recent);
     if (sawDone) {
       await this.markDone(feed);
       for (const client of [...feed.clients]) client.stream.close();
     }
+  }
+
+  /** Read lines after feed.lastId up to and including `through`, in host-sized batches. */
+  private async readGap(feed: ActiveFeed, through: number): Promise<FeedEvent[]> {
+    const events: FeedEvent[] = [];
+    let cursor = feed.cursor;
+    let last = feed.lastId;
+    while (last < through) {
+      const read = await this.options.host.read(feed.record, {
+        cursor,
+        skipThrough: last,
+        maxEvents: Math.min(HOST_READ_MAX_EVENTS, through - last),
+      });
+      const fresh = read.events.filter((event) => event.id > last && event.id <= through);
+      if (fresh.length === 0 || read.reset) break;
+      events.push(...fresh);
+      last = fresh.at(-1)!.id;
+      cursor = read.cursor;
+    }
+    return events;
   }
 
   private async markDone(feed: ActiveFeed): Promise<void> {
@@ -460,6 +483,20 @@ export class LiveFeeds {
     if (record === undefined) throw new Error(`no run "${run}" in this thread; start it with bb live init ${run}`);
     return record;
   }
+}
+
+/** Keep the newest events within REPLAY_MAX_EVENTS and REPLAY_MAX_BYTES. */
+export function trimReplay(events: FeedEvent[]): FeedEvent[] {
+  let bytes = 0;
+  let start = events.length;
+  while (start > 0 && events.length - start < REPLAY_MAX_EVENTS) {
+    const event = events[start - 1]!;
+    const size = "data" in event ? event.data.length + 32 : 48;
+    if (bytes + size > REPLAY_MAX_BYTES) break;
+    bytes += size;
+    start -= 1;
+  }
+  return start === 0 ? events : events.slice(start);
 }
 
 function toFrozen(event: FeedEvent): FrozenEvent {

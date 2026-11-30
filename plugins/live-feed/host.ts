@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, rm, type FileHandle } from "node:fs/promises";
+import { lstat, mkdir, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
+import path from "node:path";
 import {
   experimental_defineHostEntry,
   type ExperimentalHostRpcContext,
@@ -33,13 +34,40 @@ interface Watch {
 const watches = new Map<string, Watch>();
 
 /**
- * Resolve a run's paths on this host, independently of the server: the root
- * must be the named thread's storage directory and a real directory, not a
- * symlink, before anything under it is opened.
+ * The directory that holds every thread's storage on this host, derived from
+ * the worker's own data directory rather than from anything the server sends.
+ * bb lays a daemon's data directory out as `<data dir>/plugins/<plugin id>/host-data`
+ * for plugin host data and `<data dir>/thread-storage/<thread id>` for thread
+ * storage.
  */
-async function confine(target: { storageRoot: string; thread: string; run: string }): Promise<RunPaths> {
+export function threadStorageBase(hostDataDir: string): string {
+  const resolved = path.resolve(hostDataDir);
+  if (path.basename(resolved) !== "host-data" || path.basename(path.dirname(path.dirname(resolved))) !== "plugins") {
+    throw new Error("unexpected host data directory layout");
+  }
+  return path.join(path.dirname(path.dirname(path.dirname(resolved))), "thread-storage");
+}
+
+/**
+ * Resolve a run's paths on this host, independently of the server. The root
+ * must equal `<this host's thread storage>/<thread>`, be a real directory, and
+ * resolve (following every symlink on the way) to a path inside the real
+ * thread storage directory, before anything under it is opened.
+ */
+async function confine(
+  target: { storageRoot: string; thread: string; run: string },
+  context: Pick<Context, "experimental_paths">,
+): Promise<RunPaths> {
   const root = requireThreadStorageRoot(target.storageRoot, target.thread);
+  const base = threadStorageBase(context.experimental_paths.dataDir);
+  if (root !== path.join(base, target.thread)) {
+    throw new Error("path is not this thread's storage directory on this host");
+  }
   await requirePlainDirectory(root, "thread storage directory");
+  const [realBase, realRoot] = await Promise.all([realpath(base), realpath(root)]);
+  if (realRoot !== path.join(realBase, target.thread)) {
+    throw new Error("the thread storage directory resolves outside this host's thread storage");
+  }
   return runPaths(root, target.run);
 }
 
@@ -173,8 +201,8 @@ export function createHostEntry() {
     contract: hostContract,
     experimental_signals: hostSignals,
     handlers: {
-      async init({ storageRoot, thread, run, reset, client }) {
-        const paths = await confine({ storageRoot, thread, run });
+      async init({ storageRoot, thread, run, reset, client }, context) {
+        const paths = await confine({ storageRoot, thread, run }, context);
         await ensureLiveDirectory(paths.directory);
         let created = false;
         const flags =
@@ -192,8 +220,8 @@ export function createHostEntry() {
         return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed) };
       },
 
-      async append({ storageRoot, thread, run, lines }) {
-        const paths = await confine({ storageRoot, thread, run });
+      async append({ storageRoot, thread, run, lines }, context) {
+        const paths = await confine({ storageRoot, thread, run }, context);
         await requirePlainDirectory(paths.directory);
         const handle = await open(paths.feed, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
         try {
@@ -204,14 +232,14 @@ export function createHostEntry() {
         return { appended: lines.length };
       },
 
-      async writeClient({ storageRoot, thread, run, client }) {
-        const paths = await confine({ storageRoot, thread, run });
+      async writeClient({ storageRoot, thread, run, client }, context) {
+        const paths = await confine({ storageRoot, thread, run }, context);
         await writeAtomically(paths.directory, paths.client, client);
         return { written: true };
       },
 
-      async read({ storageRoot, thread, run, cursor, skipThrough, maxEvents }) {
-        const paths = await confine({ storageRoot, thread, run });
+      async read({ storageRoot, thread, run, cursor, skipThrough, maxEvents }, context) {
+        const paths = await confine({ storageRoot, thread, run }, context);
         const handle = await openFeed(paths.directory, paths.feed);
         if (handle === null) {
           return { exists: false, events: [], cursor, reset: false, more: false, capped: false };
@@ -237,7 +265,7 @@ export function createHostEntry() {
         if (watches.size >= MAX_HOST_WATCHES) {
           throw new Error(`this host already has ${MAX_HOST_WATCHES} live feeds open`);
         }
-        const paths = await confine({ storageRoot, thread, run });
+        const paths = await confine({ storageRoot, thread, run }, context);
         await requirePlainDirectory(paths.directory);
         const watch: Watch = {
           feed: paths.feed,
