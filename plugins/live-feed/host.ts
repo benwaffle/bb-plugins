@@ -8,7 +8,7 @@ import {
 } from "@get-bb/plugin-sdk/host";
 import { hostContract, hostSignals, type HostSignals } from "./contract.js";
 import { openFeed, readFeed, START_OF_FEED, type FeedCursor } from "./feed.js";
-import { runPaths } from "./names.js";
+import { requireThreadStorageRoot, runPaths, type RunPaths } from "./names.js";
 
 /** Most concurrent watches one host worker keeps, across every thread. */
 export const MAX_HOST_WATCHES = 64;
@@ -32,10 +32,21 @@ interface Watch {
 
 const watches = new Map<string, Watch>();
 
-async function requirePlainDirectory(directory: string): Promise<void> {
+/**
+ * Resolve a run's paths on this host, independently of the server: the root
+ * must be the named thread's storage directory and a real directory, not a
+ * symlink, before anything under it is opened.
+ */
+async function confine(target: { storageRoot: string; thread: string; run: string }): Promise<RunPaths> {
+  const root = requireThreadStorageRoot(target.storageRoot, target.thread);
+  await requirePlainDirectory(root, "thread storage directory");
+  return runPaths(root, target.run);
+}
+
+async function requirePlainDirectory(directory: string, what = "live directory"): Promise<void> {
   const stats = await lstat(directory);
   if (stats.isSymbolicLink() || !stats.isDirectory()) {
-    throw new Error("the live directory is not a plain directory");
+    throw new Error(`the ${what} is not a plain directory`);
   }
 }
 
@@ -162,8 +173,8 @@ export function createHostEntry() {
     contract: hostContract,
     experimental_signals: hostSignals,
     handlers: {
-      async init({ storageRoot, run, reset, client }) {
-        const paths = runPaths(storageRoot, run);
+      async init({ storageRoot, thread, run, reset, client }) {
+        const paths = await confine({ storageRoot, thread, run });
         await ensureLiveDirectory(paths.directory);
         let created = false;
         const flags =
@@ -181,8 +192,8 @@ export function createHostEntry() {
         return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed) };
       },
 
-      async append({ storageRoot, run, lines }) {
-        const paths = runPaths(storageRoot, run);
+      async append({ storageRoot, thread, run, lines }) {
+        const paths = await confine({ storageRoot, thread, run });
         await requirePlainDirectory(paths.directory);
         const handle = await open(paths.feed, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
         try {
@@ -193,14 +204,14 @@ export function createHostEntry() {
         return { appended: lines.length };
       },
 
-      async writeClient({ storageRoot, run, client }) {
-        const paths = runPaths(storageRoot, run);
+      async writeClient({ storageRoot, thread, run, client }) {
+        const paths = await confine({ storageRoot, thread, run });
         await writeAtomically(paths.directory, paths.client, client);
         return { written: true };
       },
 
-      async read({ storageRoot, run, cursor, skipThrough, maxEvents }) {
-        const paths = runPaths(storageRoot, run);
+      async read({ storageRoot, thread, run, cursor, skipThrough, maxEvents }) {
+        const paths = await confine({ storageRoot, thread, run });
         const handle = await openFeed(paths.directory, paths.feed);
         if (handle === null) {
           return { exists: false, events: [], cursor, reset: false, more: false, capped: false };
@@ -221,12 +232,12 @@ export function createHostEntry() {
         }
       },
 
-      async watch({ storageRoot, run, watchId, cursor }, context) {
+      async watch({ storageRoot, thread, run, watchId, cursor }, context) {
         if (watches.has(watchId)) return { watching: true };
         if (watches.size >= MAX_HOST_WATCHES) {
           throw new Error(`this host already has ${MAX_HOST_WATCHES} live feeds open`);
         }
-        const paths = runPaths(storageRoot, run);
+        const paths = await confine({ storageRoot, thread, run });
         await requirePlainDirectory(paths.directory);
         const watch: Watch = {
           feed: paths.feed,

@@ -1,4 +1,4 @@
-import { appendFile, lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExperimentalHostWatchListener } from "@get-bb/plugin-sdk/host";
@@ -11,19 +11,22 @@ import plugin from "./server.js";
 const HOST = "host-1";
 const THREAD = "thr_test";
 
+let base: string;
 let root: string;
 let listeners: Map<string, ExperimentalHostWatchListener>;
 let disposedWatches: number;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "live-feed-server-"));
+  base = await mkdtemp(join(tmpdir(), "live-feed-server-"));
+  root = join(base, "thread-storage", THREAD);
+  await mkdir(root, { recursive: true });
   listeners = new Map();
   disposedWatches = 0;
 });
 
 afterEach(async () => {
   vi.useRealTimers();
-  await rm(root, { recursive: true, force: true });
+  await rm(base, { recursive: true, force: true });
 });
 
 /**
@@ -355,5 +358,39 @@ describe("stream route", () => {
     await settle();
     expect(listeners.size).toBe(0);
     await stop();
+  });
+});
+
+describe("host entry confinement", () => {
+  const entry = createHostEntry();
+  const call = (method: "init" | "read", input: Record<string, unknown>) =>
+    (entry.handlers[method] as (input: unknown, context: unknown) => Promise<unknown>)(input, {});
+  const init = (storageRoot: string, thread = THREAD) =>
+    call("init", { storageRoot, thread, run: "build", reset: false, client: "" });
+
+  it("refuses any root that is not the named thread's storage directory", async () => {
+    await expect(init("/")).rejects.toThrow(/normalized|thread.s storage/);
+    await expect(init(base)).rejects.toThrow(/thread's storage/);
+    await expect(init(join(base, "thread-storage", "thr_other"))).rejects.toThrow(/thread's storage/);
+    await expect(init(root, "thr_other")).rejects.toThrow(/thread's storage/);
+    await expect(init(`${root}/../thr_test`)).rejects.toThrow(/normalized/);
+    await expect(init(root, "../thr_test")).rejects.toThrow(/thread id/);
+    await expect(
+      call("read", { storageRoot: "/etc", thread: "thr_etc", run: "passwd", cursor: { offset: 0, line: 0 }, skipThrough: 0, maxEvents: 1 }),
+    ).rejects.toThrow(/thread's storage/);
+  });
+
+  it("refuses a thread storage directory that is a symlink", async () => {
+    const elsewhere = join(base, "elsewhere");
+    await mkdir(elsewhere);
+    const linked = join(base, "thread-storage", "thr_linked");
+    await symlink(elsewhere, linked);
+    await expect(init(linked, "thr_linked")).rejects.toThrow(/thread storage directory is not a plain directory/);
+  });
+
+  it("creates files only under <root>/live", async () => {
+    await init(root);
+    expect((await lstat(join(root, "live", "build.jsonl"))).isFile()).toBe(true);
+    expect((await lstat(join(root, "live", "build.live.js"))).isFile()).toBe(true);
   });
 });
