@@ -54,6 +54,9 @@ jobs:
       - name: Run ci-status.sh with the system bash 3.2
         run: TEST_BASH=/bin/bash bash plugins/plugin-update-review/test/ci-status.test.sh
 
+      - name: Run pinned-updates.sh with the system bash 3.2
+        run: TEST_BASH=/bin/bash bash plugins/plugin-update-review/test/pinned-updates.test.sh
+
   extension:
     runs-on: ubuntu-latest
     steps:

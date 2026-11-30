@@ -3,7 +3,9 @@
 #
 # Fetches the installed and candidate versions of one bb plugin into a scratch
 # directory and writes the review inputs there. Without explicit versions it
-# reads them from `bb plugin outdated --json`. Nothing here installs, builds,
+# reads them from `bb plugin outdated --json`. A git plugin pinned to a commit
+# has no candidate there, so pass its pinned and candidate commits from
+# pinned-updates.sh explicitly. Nothing here installs, builds,
 # or executes plugin code: git hooks are disabled, npm pack runs with
 # --ignore-scripts, and the diff runs with --no-ext-diff --no-textconv.
 #

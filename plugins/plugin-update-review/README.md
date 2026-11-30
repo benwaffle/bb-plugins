@@ -51,6 +51,16 @@ for example when the diff is over 800 lines or when vendored or minified
 code changed. Before it applies an update, it confirms that the candidate is
 still the commit that it reviewed.
 
+bb reports a git plugin installed at an exact commit or tag as `pinned`, so
+`bb plugin outdated` never offers its new releases.
+`skills/plugin-update-review/scripts/pinned-updates.sh` lists those plugins
+whose upstream has a newer release tag (or a newer default branch head when
+the repository has no tags), using only `git ls-remote` over HTTPS. The agent
+reviews each one like any other update, names the exact candidate commit in
+the verdict, and never applies it: applying means reinstalling the plugin
+pinned to that commit, which deletes its settings and stored files, so the
+agent gives you the steps instead.
+
 `skills/plugin-update-review/scripts/ci-status.sh <owner>/<repo> <sha>`
 reports whether a git candidate has a green `CI` run. A Dependabot
 auto-merge pushes with `GITHUB_TOKEN`, which starts no workflows, so a merge
