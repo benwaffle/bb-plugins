@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { frozenClientSource, liveClientSource } from "./client.js";
+import { hashKey, keyMatches, mintKey } from "./keys.js";
+import { isRunName, relativeRunFile, requireRunName, runPaths } from "./names.js";
+import { controlFrame, eventFrame, openSseStream } from "./sse.js";
+
+describe("run names", () => {
+  it("accepts lowercase letters, digits and dashes up to 64 characters", () => {
+    for (const name of ["a", "build", "test-run-2", "x".repeat(64)]) expect(isRunName(name)).toBe(true);
+  });
+
+  it("rejects anything else", () => {
+    for (const name of ["", "x".repeat(65), "Build", "a/b", "..", "a.b", "a b", "../x", "a\u0000", 3, null]) {
+      expect(isRunName(name)).toBe(false);
+    }
+    expect(() => requireRunName("../etc")).toThrow(/run names use only/);
+  });
+
+  it("keeps every run file inside <storage>/live", () => {
+    expect(runPaths("/s/thr", "build")).toEqual({
+      directory: "/s/thr/live",
+      feed: "/s/thr/live/build.jsonl",
+      client: "/s/thr/live/build.live.js",
+    });
+    expect(() => runPaths("relative/root", "build")).toThrow(/absolute/);
+    expect(() => runPaths("/s/thr", "../build")).toThrow();
+    expect(relativeRunFile("build", "client")).toBe("live/build.live.js");
+  });
+});
+
+describe("keys", () => {
+  it("mints 256-bit keys that are distinct", () => {
+    const keys = new Set(Array.from({ length: 50 }, mintKey));
+    expect(keys.size).toBe(50);
+    for (const key of keys) {
+      expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(Buffer.from(key, "base64url")).toHaveLength(32);
+    }
+  });
+
+  it("matches only the exact key", () => {
+    const key = mintKey();
+    const hash = hashKey(key);
+    expect(keyMatches(key, hash)).toBe(true);
+    expect(keyMatches(mintKey(), hash)).toBe(false);
+    expect(keyMatches(`${key.slice(0, -1)}${key.endsWith("A") ? "B" : "A"}`, hash)).toBe(false);
+    for (const bad of [undefined, null, "", key.slice(1), `${key}x`, 42]) expect(keyMatches(bad, hash)).toBe(false);
+  });
+});
+
+describe("sse frames", () => {
+  it("frames events with their line number as id", () => {
+    expect(eventFrame({ id: 3, data: '{"pct":40}', done: false })).toBe('event: message\nid: 3\ndata: {"pct":40}\n\n');
+    expect(eventFrame({ id: 4, data: '{"done":true}', done: true })).toBe('event: done\nid: 4\ndata: {"done":true}\n\n');
+    expect(eventFrame({ id: 5, skipped: "too-long" })).toBe('event: skipped\nid: 5\ndata: {"reason":"too-long"}\n\n');
+    expect(controlFrame("caught-up")).toBe("event: caught-up\ndata: {}\n\n");
+  });
+});
+
+describe("client source", () => {
+  it("resolves the stream URL against its own script src", () => {
+    const source = liveClientSource({ streamPath: "/api/v1/plugins/live-feed/http/stream", thread: "thr_1", run: "build", key: "k" });
+    expect(source).toContain("script.src");
+    expect(source).not.toContain("127.0.0.1");
+    expect(source).not.toContain("localhost");
+    expect(() => new Function(source)).not.toThrow();
+  });
+
+  it("freezes events inline without any network access", () => {
+    const source = frozenClientSource("build", [{ id: 1, data: { msg: "</script>" } }, { id: 2, data: { done: true }, done: true }], 1);
+    expect(source).not.toContain("EventSource");
+    expect(source).not.toContain("</script>");
+    expect(() => new Function(source)).not.toThrow();
+  });
+});
+
+describe("sse stream", () => {
+  it("sends heartbeats and closes after the idle timeout", async () => {
+    let now = 0;
+    let closed = 0;
+    const stream = openSseStream({
+      headers: {},
+      onClose: () => (closed += 1),
+      now: () => now,
+      heartbeatMs: 5,
+      idleTimeoutMs: 1000,
+    });
+    const reader = stream.response.body!.getReader();
+    const text = async () => new TextDecoder().decode((await reader.read()).value);
+    expect(await text()).toBe("retry: 2000\n\n");
+    expect(await text()).toBe(": heartbeat\n\n");
+    now = 1000;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stream.closed).toBe(true);
+    expect(closed).toBe(1);
+    stream.close();
+    expect(closed).toBe(1);
+  });
+});
