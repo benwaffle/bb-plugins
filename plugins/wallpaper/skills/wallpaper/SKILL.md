@@ -9,10 +9,10 @@ The wallpaper plugin shows one local image file behind a thread's timeline
 and the New thread screen. The image covers the pane and is centered. The text
 column, its composer footer, and wide Markdown tables keep the theme's solid
 background, so text stays readable. On the New thread screen, automatic text
-contrast measures the image and shades only the text that sits on it (the
-pickers under the composer, homepage sections, recent threads). It uses a
-feathered scrim, swaps to light or dark text when that suits the image, and
-adds a backdrop blur on busy images, enough for 4.5:1. Dim and blur still
+contrast puts the pickers under the composer in a frosted tray tucked under
+it, and homepage sections and recent threads on matching cards. Both copy the
+composer's surface, and their opacity is measured from the part of the image
+behind them so the text reaches 4.5:1. Dim and blur still
 apply on top. The image starts below the macOS title bar.
 
 ## Commands
@@ -58,8 +58,8 @@ The plugin settings page has fields for **Show wallpaper**, **Image path**,
 You can also set them with
 `bb plugin config wallpaper set <enabled|imagePath|dim|blur|autoContrast> <value>`.
 Turning **Show wallpaper** off keeps the path. Turn **Automatic text
-contrast** off to show the image behind the New thread text unshaded, with
-only dim and blur.
+contrast** off to drop the tray and show the New thread text straight on the
+image, with only dim and blur.
 
 ## Constraints
 

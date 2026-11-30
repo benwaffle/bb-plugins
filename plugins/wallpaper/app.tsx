@@ -7,13 +7,13 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { REALTIME_CHANNEL } from "./channel";
 import type { WallpaperState, rpcContract } from "./contract";
-import { SAFE_TREATMENT, chooseTreatment, type ImageAnalysis, type Palette, type Treatment } from "./contrast";
-import { FADE_MS, NO_LAYERS, dropHidden, isEmpty, showImage, wallpaperCss } from "./css";
-import { measureImage, paletteKey, readThemePalette, watchTheme } from "./measure";
+import { SAFE_TREATMENT, chooseTreatment, type Treatment } from "./contrast";
+import { FADE_MS, NO_LAYERS, blurOverhang, dropHidden, isEmpty, showImage, wallpaperCss } from "./css";
+import { layoutKey, measureStrip, readHomeLayout, watchHome, type HomeLayout } from "./measure";
 
-/** Analyses by image URL; the URL carries the file's content hash. */
-const analyses = new Map<string, ImageAnalysis | null>();
-/** Treatments by image URL, dim, blur, and theme colours. */
+/** Decoded images by URL; the URL carries the file's content hash. */
+const decoded = new Map<string, HTMLImageElement | null>();
+/** Treatments by image URL, dim, and layout. */
 const treatments = new Map<string, Treatment>();
 const CACHE_LIMIT = 16;
 
@@ -26,43 +26,49 @@ function remember<T>(cache: Map<string, T>, key: string, value: T): T {
 
 /**
  * Resolves once the image is decoded, so swapping it in never shows a blank
- * frame, and measures it in the same step so its contrast treatment is ready
- * when it appears.
+ * frame, and keeps the decoded image for measuring.
  */
 async function preload(url: string | null): Promise<void> {
-  if (url === null || analyses.has(url)) return;
+  if (url === null || decoded.has(url)) return;
   const image = new Image();
   image.src = url;
   try {
     await image.decode();
+    remember(decoded, url, image);
   } catch {
-    return;
+    remember(decoded, url, null);
   }
-  remember(analyses, url, measureImage(image));
 }
 
-/** The active theme's palette, re-read whenever the theme may have changed. */
-function useThemePalette(): Palette | null {
-  const [palette, setPalette] = useState<Palette | null>(readThemePalette);
-  useEffect(
-    () =>
-      watchTheme(() => {
-        const next = readThemePalette();
-        setPalette((previous) =>
-          next !== null && previous !== null && paletteKey(next) === paletteKey(previous) ? previous : next,
-        );
-      }),
-    [],
-  );
-  return palette;
+/** The New thread page's layout while it is showing, re-read when it may have changed. */
+function useHomeLayout(enabled: boolean, overhang: number): HomeLayout | null {
+  const [layout, setLayout] = useState<HomeLayout | null>(null);
+  useEffect(() => {
+    if (!enabled) {
+      setLayout(null);
+      return;
+    }
+    const read = () => {
+      const next = readHomeLayout(overhang);
+      setLayout((previous) =>
+        next !== null && previous !== null && layoutKey(next) === layoutKey(previous) ? previous : next,
+      );
+    };
+    read();
+    return watchHome(read);
+  }, [enabled, overhang]);
+  return layout;
 }
 
-/** The SAFE_TREATMENT until the image and theme are known, then the measured one. */
-function treatmentFor(url: string | null, palette: Palette | null, dim: number, blur: number): Treatment {
-  const analysis = url === null ? undefined : analyses.get(url);
-  if (url === null || analysis == null || palette === null) return SAFE_TREATMENT;
-  const key = `${url}|${dim}|${blur}|${paletteKey(palette)}`;
-  return treatments.get(key) ?? remember(treatments, key, chooseTreatment({ analysis, theme: palette, dim, blur }));
+/** The SAFE_TREATMENT until the strip behind the text is measured, then the measured one. */
+function treatmentFor(url: string, layout: HomeLayout, dim: number): Treatment {
+  const image = decoded.get(url);
+  if (image == null) return SAFE_TREATMENT;
+  const key = `${url}|${dim}|${layoutKey(layout)}`;
+  const cached = treatments.get(key);
+  if (cached !== undefined) return cached;
+  const samples = measureStrip(image, layout);
+  return remember(treatments, key, samples === null ? SAFE_TREATMENT : chooseTreatment(samples, layout.palette, dim));
 }
 
 function Wallpaper() {
@@ -70,7 +76,6 @@ function Wallpaper() {
   const [state, setState] = useState<WallpaperState | null>(null);
   const [layers, setLayers] = useState(NO_LAYERS);
   const connection = useRealtimeConnectionState();
-  const palette = useThemePalette();
 
   const refresh = useCallback(() => {
     rpc
@@ -106,9 +111,14 @@ function Wallpaper() {
   const front = layers.slots[layers.front];
   const dim = state?.dim ?? 0;
   const blur = state?.blur ?? 0;
+  const autoContrast = (state?.autoContrast ?? false) && front !== null;
+  const layout = useHomeLayout(autoContrast, blurOverhang(blur));
   const contrast = useMemo(
-    () => (state?.autoContrast && front !== null ? treatmentFor(front, palette, dim, blur) : null),
-    [state?.autoContrast, front, palette, dim, blur],
+    () =>
+      autoContrast && front !== null && layout !== null
+        ? { treatment: treatmentFor(front, layout, dim), surface: layout.surface }
+        : null,
+    [autoContrast, front, layout, dim],
   );
 
   if (state === null || isEmpty(layers)) return null;

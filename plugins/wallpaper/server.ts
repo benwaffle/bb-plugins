@@ -55,7 +55,7 @@ export default function plugin(bb: BbPluginApi): void {
       type: "boolean",
       label: "Automatic text contrast",
       description:
-        "Measures the image behind the New thread text and shades just that text, so it stays readable over bright, dark, or busy images.",
+        "Puts the pickers under the New thread composer in a frosted tray of the composer's surface, as opaque as the image behind it needs, so they stay readable over bright, dark, or busy images.",
       default: true,
     },
   });

@@ -1,9 +1,10 @@
 # Wallpaper
 
 Shows one local image behind bb's thread timeline and New thread screen, with
-optional dim and blur. The text on the New thread screen stays readable over
-any image: the plugin measures the image once and shades only the text that
-sits on it. The layout is pure CSS with no resize handling. Toggling the
+optional dim and blur. The pickers under the New thread composer stay readable
+over any image: they sit in a frosted tray tucked under the composer, made of
+the composer's own surface. The image layout is pure CSS with no resize
+handling. Toggling the
 sidebar or resizing the window moves the image along with the pane, without
 redrawing it.
 
@@ -76,35 +77,30 @@ bb plugin config wallpaper set autoContrast false
   They are present only while a wallpaper is showing.
 - **Automatic text contrast.** On the New thread screen the pickers under the
   composer, plugin homepage sections, and the compact layout's recent threads
-  sit straight on the image. The composer is an opaque card already. When an
-  image is decoded, the app draws it into a 160 px wide canvas. It reads the
-  central band where that text can sit (15-85% across, 5-95% down; `cover`
-  crops around the centre, so the band is visible at every pane shape). It
-  also averages 3×3 blocks of samples and records how busy the band is.
-  `contrast.ts` then finds the weakest treatment whose worst sample, after
-  the user's dim, gives at least 4.5:1 (plus a 0.25 margin) for both the
-  foreground and the muted foreground:
-  - a scrim of the theme background behind each text block, at the lowest
-    opacity that works, from 0 up;
-  - or light text on a black scrim, or dark text on a white one, when that
-    needs at least 0.15 less opacity than the theme's colours (a night photo
-    under the light theme, say). The swap sets `--foreground`,
-    `--muted-foreground`, `--accent`, and `--border` on the block only;
-  - with a 16 px `backdrop-filter` blur, sized against the block averages,
-    when the image is busy. Detail finer than a sample is averaged away, so a
-    busy image always gets the blur rather than a scrim sized for detail the
-    samples cannot see.
+  sit on the image; the composer is an opaque card already. The pickers go in
+  a tray tucked under the composer: its top reaches up behind the composer by
+  the composer's corner radius, its sides start 4 px inside the composer's
+  curve, and its bottom corners use the same radius. Sections and recent
+  threads sit on cards with the same radius and shadow. The tray and cards
+  copy the composer's computed background, border colour, radius, and
+  shadow, so they follow the theme and anything that restyles the composer.
+  They are frosted: a 16 px `backdrop-filter` blur, and the composer's
+  background at the lowest opacity, from 82% up, that gives at least 4.5:1
+  (plus a 0.25 margin) for the foreground and the muted foreground over every
+  sample after the user's dim. 82% is the floor because below it the tray
+  stops reading as part of the composer.
 
-  The scrim is a `::before` behind each block that reaches 16 px past it,
-  with feathered edges from a mask, so nothing moves and the picture shows
-  around it. Until the image is measured the scrim is opaque, and it fades to
-  the measured strength in 200 ms. Analyses are cached by the image's
-  content-hashed URL and treatments by URL, dim, blur, and theme colours. The
-  theme colours are read from the live tokens and re-read when `<html>`,
-  `<body>`, or `<head>` change. With `prefers-reduced-transparency` the scrim
-  is the opaque theme background and the theme's own text colours stay.
-  Single bright specks smaller than about 2 px, like stars, average out of
-  the samples and are not shaded for.
+  To find that opacity, `measure.ts` reads where the pickers and sections
+  are, maps that strip through `background-size: cover` onto the image, and
+  draws just that part into a canvas at one sample per 4 screen pixels.
+  `contrast.ts` averages 3×3 blocks of samples, which is what the backdrop
+  blur leaves. The layout is re-read when the page mounts, the pane or its
+  column resizes (the composer growing moves the pickers), or the theme
+  changes, coalesced to one read per frame; results are cached by image URL,
+  dim, and layout. Until the strip is measured the surface is opaque, and it
+  fades to the measured opacity in 200 ms. With `prefers-reduced-transparency`
+  the surface stays opaque. Turning the setting off removes the tray and
+  shows the pickers straight on the image.
 
 ## Development
 

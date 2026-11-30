@@ -1,4 +1,5 @@
-import { DARK_TEXT, LIGHT_TEXT, type Palette, type Rgb, type Treatment } from "./contrast.js";
+import { BACKDROP_BLUR_PX, type Treatment } from "./contrast.js";
+import type { ComposerSurface } from "./measure.js";
 
 /**
  * The panes that show the wallpaper: a thread's timeline and the New thread
@@ -17,20 +18,21 @@ export const FRAMED = '[class*="clip-path:inset(var(--bb-window-title-bar-height
 
 export const FADE_MS = 200;
 
+export const HOME_PANEL = '[id="root-compose-main-panel"]';
+
 /**
  * Text on the New thread page that sits straight on the wallpaper: the
- * project, environment, and permission pickers under the composer, plugin
- * homepage sections, and the recent threads list of the compact layout. The
- * composer itself is an opaque `bg-background` card and needs nothing.
+ * project, environment, and permission pickers under the composer, each
+ * plugin homepage section, and the recent threads list of the compact
+ * layout. The composer itself is an opaque card.
  */
-export const TEXT_BLOCKS = [
-  '[id="root-compose-main-panel"] [data-new-thread-footer]',
-  '[id="root-compose-main-panel"] [data-testid="plugin-homepage-sections"]',
-  '[id="root-compose-main-panel"] [data-testid="root-compose-compact-scroll-content"] > :not([aria-hidden])',
-] as const;
-
-/** How far the scrim reaches past a text block; its outer half fades to nothing. */
-export const SCRIM_REACH_PX = 16;
+export const PICKERS = `${HOME_PANEL} [data-new-thread-footer]`;
+export const SECTIONS = `${HOME_PANEL} [data-testid="plugin-homepage-sections"] > section`;
+export const RECENT = `${HOME_PANEL} [data-testid="root-compose-compact-scroll-content"] > :not([aria-hidden])`;
+/** The column that holds the composer, pickers, and homepage sections. */
+export const COLUMN = `${HOME_PANEL} [data-testid="root-compose-compact-home"]`;
+/** The composer card, whose surface the tray and section cards copy. */
+export const COMPOSER = `${HOME_PANEL} form.group\\/promptbox`;
 
 /**
  * bb paints an opaque background on the thread's scroll area and footer.
@@ -81,7 +83,11 @@ function backgroundImage(url: string | null, dim: number): string {
  * The whole wallpaper as one stylesheet. Layout, resizing, and image swaps
  * are left to the browser: nothing here depends on the pane's size.
  */
-export function wallpaperCss(layers: LayerState, appearance: Appearance, contrast: Treatment | null = null): string {
+export function wallpaperCss(
+  layers: LayerState,
+  appearance: Appearance,
+  contrast: { treatment: Treatment; surface: ComposerSurface } | null = null,
+): string {
   const { dim, blur } = appearance;
   const overhang = blurOverhang(blur);
   const layer = `${PANELS}::before,${PANELS}::after`;
@@ -98,59 +104,44 @@ export function wallpaperCss(layers: LayerState, appearance: Appearance, contras
     slot(0, "before"),
     slot(1, "after"),
     READING_SURFACE,
-    ...(contrast === null ? [] : [contrastCss(contrast)]),
+    ...(contrast === null ? [] : [contrastCss(contrast.treatment, contrast.surface)]),
   ].join("\n");
 }
 
-function rgb([r, g, b]: Rgb, alpha = 1): string {
-  const channel = (value: number) => Math.round(value * 255);
-  return `rgb(${channel(r)} ${channel(g)} ${channel(b)}${alpha === 1 ? "" : ` / ${alpha}`})`;
-}
-
-/** Local overrides that recolour bb's text, hover fills, and lines inside a block. */
-function invertedTokens(palette: Palette, dark: boolean): string {
-  const fill = dark ? "0 0 0" : "255 255 255";
-  return (
-    `--foreground:${rgb(palette.foreground)};--muted-foreground:${rgb(palette.muted)};` +
-    `--accent-foreground:${rgb(palette.foreground)};--accent:rgb(${fill} / 0.08);` +
-    `--border:rgb(${fill} / 0.2);color:var(--foreground);color-scheme:${dark ? "light" : "dark"};`
-  );
-}
+/** Space between the composer's edge and the tray: its top padding below the composer, and how far inside the corner curve its sides start. */
+const TUCK_GAP_PX = 4;
+/** Horizontal padding inside the tray, around the picker buttons. */
+const TRAY_PADDING_PX = 8;
 
 /**
- * Keeps the New thread text readable over the wallpaper: a scrim behind each
- * text block whose edges fade out over SCRIM_REACH_PX, so the picture stays
- * visible around it, plus a backdrop blur and swapped text colours when the
- * treatment calls for them. The scrim is a pseudo-element, so nothing moves.
- * With reduced transparency the scrim is the opaque theme background and the
- * theme's own text colours stay.
+ * Keeps the New thread text readable over the wallpaper with the composer's
+ * own surface. The pickers sit in a frosted tray tucked under the composer:
+ * its top reaches up behind the composer by the composer's corner radius, so
+ * the two read as one object, and it is inset by that radius less
+ * TUCK_GAP_PX so its sides start inside the composer's curve. Homepage
+ * sections and the compact layout's recent threads sit on frosted cards
+ * with the same radius. Background, border, radius, and shadow are the
+ * composer's computed values, so they follow the theme and anything that
+ * restyles the composer. With reduced transparency the surface is opaque.
  */
-export function contrastCss(treatment: Treatment): string {
-  const blocks = `:is(${TEXT_BLOCKS.join(",")})`;
-  const reach = SCRIM_REACH_PX;
-  const feather = `transparent,#000 ${reach}px,#000 calc(100% - ${reach}px),transparent`;
-  const scrim =
-    treatment.text === "theme"
-      ? `color-mix(in srgb,var(--background) ${Math.round(treatment.scrimAlpha * 100)}%,transparent)`
-      : rgb((treatment.text === "light" ? LIGHT_TEXT : DARK_TEXT).scrim, treatment.scrimAlpha);
-  const blur = treatment.backdropBlur === 0 ? "none" : `blur(${treatment.backdropBlur}px)`;
-  const lines = [
-    `${blocks}{position:relative;isolation:isolate;}`,
-    `${blocks}::before{content:"";position:absolute;inset:-${reach}px;z-index:-1;pointer-events:none;border-radius:${reach * 1.5}px;` +
-      `background-color:${scrim};-webkit-backdrop-filter:${blur};backdrop-filter:${blur};` +
-      `-webkit-mask-image:linear-gradient(to right,${feather}),linear-gradient(${feather});` +
-      `mask-image:linear-gradient(to right,${feather}),linear-gradient(${feather});` +
-      `-webkit-mask-composite:source-in;mask-composite:intersect;` +
-      `transition:background-color ${FADE_MS}ms ease;}`,
-    `@media (prefers-reduced-motion:reduce){${blocks}::before{transition:none;}}`,
-    `@media (prefers-reduced-transparency:reduce){${blocks}::before{inset:-${reach / 2}px;border-radius:${reach}px;` +
-      `background-color:var(--background);-webkit-backdrop-filter:none;backdrop-filter:none;-webkit-mask-image:none;mask-image:none;}}`,
-  ];
-  if (treatment.text !== "theme") {
-    const palette = treatment.text === "light" ? LIGHT_TEXT : DARK_TEXT;
-    lines.push(`@media not (prefers-reduced-transparency:reduce){${blocks}{${invertedTokens(palette, treatment.text === "dark")}}}`);
-  }
-  return lines.join("\n");
+export function contrastCss(treatment: Treatment, surface: ComposerSurface): string {
+  const radius = surface.radius;
+  const fill = `color-mix(in srgb,${surface.background} ${Math.round(treatment.alpha * 100)}%,transparent)`;
+  const backdrop = `blur(${BACKDROP_BLUR_PX}px) saturate(1.4)`;
+  const frosted =
+    `background-color:${fill};-webkit-backdrop-filter:${backdrop};backdrop-filter:${backdrop};` +
+    `border:1px solid ${surface.border};transition:background-color ${FADE_MS}ms ease;`;
+  const cards = `${SECTIONS},${RECENT}`;
+  return [
+    `${COMPOSER}{z-index:1;}`,
+    `${PICKERS}{position:relative;z-index:0;${frosted}border-top:none;border-radius:0 0 ${radius} ${radius};` +
+      `margin:calc(-1 * ${radius}) calc(${radius} - ${TUCK_GAP_PX}px) 0;` +
+      `padding:calc(${radius} + ${TUCK_GAP_PX}px) ${TRAY_PADDING_PX}px ${TUCK_GAP_PX}px;}`,
+    `${cards}{${frosted}border-radius:${radius};box-shadow:${surface.shadow};padding:12px 14px;}`,
+    `@media (prefers-reduced-motion:reduce){:is(${PICKERS},${cards}){transition:none;}}`,
+    `@media (prefers-reduced-transparency:reduce){:is(${PICKERS},${cards}){background-color:${surface.background};` +
+      `-webkit-backdrop-filter:none;backdrop-filter:none;}}`,
+  ].join("\n");
 }
 
 export const NO_LAYERS: LayerState = { slots: [null, null], front: 0 };
