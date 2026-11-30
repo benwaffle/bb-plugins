@@ -30,6 +30,9 @@ its published tarball, including a prebuilt `dist/app.js`.
   apply, confirm that the installed commit or version is the reviewed one.
 - Do not install, build, run, or test the candidate's code while you review it.
   Read it only.
+- Never update, reinstall, or remove a pinned plugin (see step 1) in this
+  workflow, whatever its verdict. Report the verdict and the reinstall commands
+  from step 7 and let the user apply it.
 
 ## Steps
 
@@ -41,10 +44,35 @@ its published tarball, including a prebuilt `dist/app.js`.
    `bb plugin list --json` shows the stored result of the last background
    check in `updateState` and the install source in `source`.
 
+   A git plugin installed at an exact commit, or at an exact release tag,
+   reports `"outcome": "pinned"` with no candidate, so `bb plugin outdated`
+   never shows its new upstream releases. List those separately:
+
+   ```sh
+   scripts/pinned-updates.sh
+   ```
+
+   It prints a JSON array. Each entry with `"outcome": "update-available"` is
+   a third-party candidate: review it like any other update, from `pinned` to
+   `candidate`. `candidateLabel` is the newest release tag (with the
+   monorepo prefix, such as `taskboard/v0.3.7`), or `<branch>@<sha>` when the
+   repository has no release tags. `ahead` is the number of commits from
+   `pinned` to `candidate` when GitHub reports it, otherwise `null`. Report
+   each `"outcome": "unavailable"` entry with its `reason` (for example a
+   private or unreachable repository) as not checked. The script only runs
+   `git ls-remote` over HTTPS with no SSH agent, credentials, or prompts; it
+   clones and changes nothing.
+
 2. **Fetch both versions and build the diff.** For each candidate, run:
 
    ```sh
    scripts/prepare-review.sh <plugin-id>
+   ```
+
+   For a pinned plugin from `pinned-updates.sh`, pass both commits:
+
+   ```sh
+   scripts/prepare-review.sh <plugin-id> <pinned> <candidate>
    ```
 
    The script path is relative to this skill's directory. The script prints
@@ -134,8 +162,25 @@ its published tarball, including a prebuilt `dist/app.js`.
    for this machine has expired. Refresh it with the login script for the
    machine and run the update again.
 
+   Do not apply a pinned plugin here; `bb plugin update` keeps it at its pin.
+   For an `APPLY`, give the user these steps. Applying means reinstalling the
+   plugin pinned to the exact reviewed commit. `bb plugin remove` deletes the
+   plugin's settings and stored files, so record the settings first and
+   restore every non-default one afterwards:
+
+   ```sh
+   bb plugin config <id> --json > <id>-config.json
+   bb plugin remove <id>
+   bb plugin install git:<url>@<candidate> [--subdirectory <subdirectory>] --yes
+   bb plugin config <id> set <key> <value>   # for each non-default setting
+   bb plugin source <id> --json | jq -r '.history[-1].version'
+   ```
+
+   The last command must print the reviewed candidate commit.
+
 8. **Report** each plugin's verdict, what was applied (from → to), what was
-   held and why, and the scratch directories. Delete the scratch directories
+   held and why, each pinned plugin's reviewed candidate commit with its
+   reinstall steps, and the scratch directories. Delete the scratch directories
    only if the user asks.
 
 ## Verdict format
@@ -144,7 +189,7 @@ Use this format for every plugin, and keep the field order:
 
 ```
 ### <plugin-id>: APPLY | HOLD | ASK
-- update: <installed> → <candidate> (<source>)
+- update: <installed> → <candidate> (<source>); for a pinned plugin, the full candidate commit and its label
 - scope: <files> files, <changed lines> lines outside lockfiles, <commits> commits; new authors: <list or none>
 - history: <candidate descends from installed: yes/no; tag at candidate>
 - network: <new destinations with file:line, or "no new destinations">
