@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_LAYERS, PANELS, dropHidden, isEmpty, showImage, wallpaperCss } from "./css.js";
+import { NO_LAYERS, PANELS, TEXT_BLOCKS, contrastCss, dropHidden, isEmpty, showImage, wallpaperCss } from "./css.js";
 
 const A = "/api/v1/plugins/wallpaper/http/image?v=aaaaaaaaaaaaaaaa";
 const B = "/api/v1/plugins/wallpaper/http/image?v=bbbbbbbbbbbbbbbb";
@@ -57,5 +57,40 @@ describe("wallpaperCss", () => {
   it("writes an empty slot as no image", () => {
     const css = wallpaperCss({ slots: [A, null], front: 0 }, { dim: 20, blur: 0 });
     expect(css).toContain(`${PANELS}::after{background-image:none;opacity:0;}`);
+  });
+});
+
+describe("contrastCss", () => {
+  const layers = { slots: [A, null], front: 0 } as const;
+
+  it("is absent unless a treatment is passed", () => {
+    expect(wallpaperCss(layers, { dim: 0, blur: 0 })).not.toContain("data-new-thread-footer");
+  });
+
+  it("puts a feathered theme scrim behind each text block without moving it", () => {
+    const css = contrastCss({ text: "theme", scrimAlpha: 0.4, backdropBlur: 0, contrast: 5 });
+    for (const block of TEXT_BLOCKS) expect(css).toContain(block);
+    expect(css).toContain("position:relative;isolation:isolate;");
+    expect(css).toContain("position:absolute;inset:-16px;z-index:-1;");
+    expect(css).toContain("color-mix(in srgb,var(--background) 40%,transparent)");
+    expect(css).toContain("backdrop-filter:none;");
+    expect(css).toContain("mask-composite:intersect");
+    expect(css).not.toContain("--foreground:");
+    expect(css).not.toMatch(/padding|margin/);
+  });
+
+  it("blurs and recolours for an inverted treatment, except with reduced transparency", () => {
+    const css = contrastCss({ text: "light", scrimAlpha: 0.25, backdropBlur: 16, contrast: 5 });
+    expect(css).toContain("background-color:rgb(0 0 0 / 0.25)");
+    expect(css).toContain("backdrop-filter:blur(16px)");
+    expect(css).toContain("@media not (prefers-reduced-transparency:reduce)");
+    expect(css).toContain("--foreground:rgb(247 247 247)");
+    expect(css).toContain("color-scheme:dark");
+    expect(css).toMatch(/@media \(prefers-reduced-transparency:reduce\)\{[^}]*::before\{[^}]*background-color:var\(--background\)/);
+  });
+
+  it("is appended to the wallpaper stylesheet", () => {
+    const css = wallpaperCss(layers, { dim: 0, blur: 0 }, { text: "dark", scrimAlpha: 0.1, backdropBlur: 0, contrast: 5 });
+    expect(css).toContain("--foreground:rgb(31 31 31)");
   });
 });
