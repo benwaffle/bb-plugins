@@ -24,8 +24,10 @@ naming the branch it looked for.
 
 Selecting a thread calls the same route as `bb thread open --focus`. When the
 desktop app is connected it switches to that thread and brings its window to
-the front. Otherwise the extension opens the thread in a browser tab through
-the bb session link.
+the front. Otherwise the extension opens the thread's bb web URL in a browser
+tab. The API token never leaves the bearer header: the tab uses the browser's
+own bb session, or shows the bb sign-in screen when the browser is not yet
+paired with bb.
 
 ## Install
 
