@@ -202,9 +202,11 @@ export async function openThreadInBb(settings, thread) {
   if (result.delivered) {
     return { where: "desktop" };
   }
+  // The browser tab authenticates with its own bb session cookie, or shows
+  // the bb sign-in screen when it has none.
   const threadPath = `/projects/${encodeURIComponent(thread.projectId)}/threads/${encodeURIComponent(thread.id)}`;
-  const session = new URL("/auth/session", settings.serverUrl);
-  session.searchParams.set("token", settings.apiToken);
-  session.searchParams.set("next", threadPath);
-  return { where: "browser", url: session.toString() };
+  return {
+    where: "browser",
+    url: new URL(threadPath, settings.serverUrl).toString(),
+  };
 }
