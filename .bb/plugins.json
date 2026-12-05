@@ -38,6 +38,10 @@
     {
       "name": "wallpaper",
       "source": "./plugins/wallpaper"
+    },
+    {
+      "name": "live-feed",
+      "source": "./plugins/live-feed"
     }
   ]
 }

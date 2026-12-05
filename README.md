@@ -17,6 +17,7 @@ not add commits that have to be carried through every upstream sync.
 | `usage-stats` | [plugins/usage-stats](plugins/usage-stats) | A Usage page with token and API-equivalent cost history per day, model, project, and thread. |
 | `wallpaper` | [plugins/wallpaper](plugins/wallpaper) | A local image behind the thread and New thread panes, with optional dim and blur. |
 | `voice-whisper-local` | [plugins/voice-whisper-local](plugins/voice-whisper-local) | Transcribe voice input locally with whisper.cpp. |
+| `live-feed` | [plugins/live-feed](plugins/live-feed) | Live updates from any script to a page shown inline in chat: append JSON lines, and the page receives them as they are written. |
 
 Install one at a time, naming the entry from `.bb/plugins.json`:
 
