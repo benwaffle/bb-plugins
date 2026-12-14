@@ -34,6 +34,8 @@ export interface CheckerConfig {
   readonly minToolCalls: number;
   readonly minTurnSeconds: number;
   readonly contextCharacters: number;
+  /** Also check threads whose provider is not Claude Code. */
+  readonly otherProviders: boolean;
 }
 
 export interface CheckerDeps {
@@ -68,12 +70,32 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Threads a check never looks at: helpers of any plugin, hidden, gone. */
-export function skipReason(thread: Thread): string | null {
+export const CLAUDE_CODE_PROVIDER_ID = "claude-code";
+/**
+ * Plugins whose threads are user work rather than helpers: an automation run
+ * is a task the user scheduled, so its thread is checked like any other.
+ */
+export const USER_WORK_PLUGIN_IDS: ReadonlySet<string> = new Set(["automations"]);
+
+/**
+ * Why a thread is never checked, or null when it may be:
+ * - deleted, archived, or hidden threads;
+ * - threads created by a plugin (`originPluginId`), such as this plugin's own
+ *   or Composer Predictions' helpers, except automation runs;
+ * - unless `otherProviders` is on, threads whose provider is not Claude Code,
+ *   because the check sends the transcript to Anthropic through the primary
+ *   machine's Claude Code login.
+ */
+export function skipReason(thread: Thread, options: { otherProviders: boolean }): string | null {
   if (thread.deletedAt !== null) return "the thread is deleted";
   if (thread.archivedAt !== null) return "the thread is archived";
   if (thread.visibility === "hidden") return "the thread is hidden";
-  if (thread.originPluginId !== null) return `the thread belongs to the ${thread.originPluginId} plugin`;
+  if (thread.originPluginId !== null && !USER_WORK_PLUGIN_IDS.has(thread.originPluginId)) {
+    return `the thread belongs to the ${thread.originPluginId} plugin`;
+  }
+  if (!options.otherProviders && thread.providerId !== CLAUDE_CODE_PROVIDER_ID) {
+    return `the thread runs on ${thread.providerId}, not Claude Code; turn on "Check threads of other providers" to send its transcript to Claude`;
+  }
   return null;
 }
 
@@ -218,7 +240,7 @@ export function createChecker(deps: CheckerDeps) {
   }
 
   async function check(thread: Thread, options: { force: boolean }): Promise<CheckResult> {
-    const skip = skipReason(thread);
+    const skip = skipReason(thread, await deps.config());
     if (skip !== null) return { ran: false, reason: skip };
     if (checking.has(thread.id)) return { ran: false, reason: "a check is already running for this thread" };
     if (!options.force && !(await isEnabled(thread))) return { ran: false, reason: "off for this thread" };
@@ -323,7 +345,8 @@ export function createChecker(deps: CheckerDeps) {
       const note = await store.shownNote(threadId);
       let enabled = false;
       try {
-        enabled = await isEnabled(await bb.sdk.threads.get({ threadId }));
+        const thread = await bb.sdk.threads.get({ threadId });
+        enabled = skipReason(thread, await deps.config()) === null && (await isEnabled(thread));
       } catch {
         enabled = false;
       }

@@ -26,7 +26,7 @@ function setup(args: {
   const replies = [...(args.replies ?? [ok(NOTE_REPLY)])];
   const prompts: { system: string; prompt: string }[] = [];
   let events = args.events ?? paymentRetryTurn().events;
-  const thread = makeThreadResponse({ id: "thr_pay", projectId: "proj_shop", status: "idle", ...args.thread });
+  const thread = makeThreadResponse({ id: "thr_pay", projectId: "proj_shop", providerId: "claude-code", status: "idle", ...args.thread });
   const fake = createFakePluginHost({
     pluginId: "you-should-know",
     ...(args.settings === undefined ? {} : { settings: args.settings }),
@@ -111,6 +111,36 @@ describe("checks on thread.idle", () => {
       await t.idle();
       expect(t.claudeCalls()).toBe(0);
     }
+  });
+
+  it("checks automation-run threads like the user's own", async () => {
+    const t = setup({ thread: { originPluginId: "automations" } });
+    await t.idle();
+    expect(t.claudeCalls()).toBe(1);
+  });
+
+  it("checks only Claude Code threads by default, and says why in status", async () => {
+    for (const providerId of ["codex", "pi"]) {
+      const t = setup({ thread: { providerId } });
+      await t.idle();
+      expect(t.claudeCalls()).toBe(0);
+      expect((await t.state()).enabled).toBe(false);
+      const forced = JSON.parse((await t.harness.runCli(["check", "thr_pay", "--json"])).stdout ?? "{}");
+      expect(forced).toMatchObject({ ran: false, reason: expect.stringContaining(`runs on ${providerId}, not Claude Code`) });
+      const status = await t.harness.runCli(["status", "--thread", "thr_pay"]);
+      expect(status.stdout).toContain("Providers checked: Claude Code only");
+      expect(status.stdout).toContain(`Skipped: the thread runs on ${providerId}, not Claude Code`);
+      expect(t.claudeCalls()).toBe(0);
+    }
+  });
+
+  it("checks other providers' threads once that setting is on", async () => {
+    const t = setup({ thread: { providerId: "codex" }, settings: { otherProviders: true } });
+    await t.idle();
+    expect(t.claudeCalls()).toBe(1);
+    const status = await t.harness.runCli(["status", "--thread", "thr_pay"]);
+    expect(status.stdout).toContain("Providers checked: all");
+    expect(status.stdout).toContain("Never skipped");
   });
 
   it("runs at most one check per thread at a time", async () => {
