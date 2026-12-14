@@ -31,7 +31,7 @@
     "name": "You should know",
     "description": "After a long agent turn, a side request rereads the conversation and, only when there is something you would likely miss, shows a short note above the composer.",
     "branding": {
-      "icon": "Lightbulb"
+      "icon": "Eye"
     },
     "server": "./server.ts",
     "app": "./app.tsx",
