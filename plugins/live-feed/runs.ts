@@ -70,6 +70,8 @@ export interface LiveFeedsOptions {
 
 interface Client {
   stream: SseStream;
+  /** Set once the page has its replay; live lines go only to replayed pages. */
+  replayed: boolean;
 }
 
 /** A run that at least one page is connected to: one host watch, many pages. */
@@ -287,17 +289,25 @@ export class LiveFeeds {
           if (feed.clients.size === 0) this.closeFeed(record.thread, record.run, null);
         },
       }),
+      replayed: false,
     };
     this.streams += 1;
     feed.clients.add(client);
 
-    feed.ready.then(
-      () => {
-        if (client.stream.closed) return;
-        this.replayTo(client, feed, request.after);
-      },
-      () => client.stream.close(),
-    );
+    feed.ready
+      .then(async () => {
+        // A page that has seen more lines than this server may be ahead of
+        // the watch rather than looking at an emptied file. Read the file
+        // up to its end before deciding.
+        if (request.after > feed.lastId) await this.catchUp(feed);
+      })
+      .then(
+        () => {
+          if (client.stream.closed) return;
+          this.replayTo(client, feed, request.after);
+        },
+        () => client.stream.close(),
+      );
     return client.stream.response;
   }
 
@@ -374,6 +384,7 @@ export class LiveFeeds {
       for (const event of feed.recent) client.stream.send(eventFrame(event));
     }
     client.stream.send(controlFrame("caught-up"));
+    client.replayed = true;
     if (done) client.stream.close();
   }
 
@@ -406,8 +417,34 @@ export class LiveFeeds {
     feed.recent = trimReplay(feed.recent);
     if (sawDone) {
       await this.markDone(feed);
-      for (const client of [...feed.clients]) client.stream.close();
+      // Pages still waiting for their replay get the done line in it and close then.
+      for (const client of [...feed.clients]) if (client.replayed) client.stream.close();
     }
+  }
+
+  /**
+   * Apply every complete line after feed.cursor, read straight from the
+   * file, in the same queue as watch batches so lines stay in order.
+   */
+  private catchUp(feed: ActiveFeed): Promise<void> {
+    feed.applying = feed.applying.then(async () => {
+      for (;;) {
+        if (feed.stopped) return;
+        const read = await this.options.host.read(feed.record, {
+          cursor: feed.cursor,
+          skipThrough: 0,
+          maxEvents: HOST_READ_MAX_EVENTS,
+        });
+        if (!read.exists) return;
+        const advanced = read.cursor.offset !== feed.cursor.offset;
+        await this.applyBatch(feed, read);
+        feed.cursor = read.cursor;
+        if (!read.more || !advanced || read.reset) return;
+      }
+    }).catch((error: unknown) => {
+      this.options.log.warn(`live-feed: could not catch up run ${feed.record.run}: ${message(error)}`);
+    });
+    return feed.applying;
   }
 
   /** Read lines after feed.lastId up to and including `through`, in host-sized batches. */
@@ -455,8 +492,9 @@ export class LiveFeeds {
     this.revokeTimers.delete(key);
   }
 
+  /** Send to every page that has its replay; feed.recent already holds this for the rest. */
   private broadcast(feed: ActiveFeed, text: string): void {
-    for (const client of feed.clients) client.stream.send(text);
+    for (const client of feed.clients) if (client.replayed) client.stream.send(text);
   }
 
   /** Stop a run's watch and close its pages, telling them why when `notice` is set. */
