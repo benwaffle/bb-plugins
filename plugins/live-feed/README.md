@@ -38,15 +38,22 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
 - **Host entry.** Runs on the machine that owns the thread's storage, local or
   remote. `bb live init` creates the files there. While a page is connected,
   the host watches the `live/` directory with the daemon's native file
-  watcher, reads new complete lines from its cursor, and pushes them to the
+  watcher, which sees the feed created, replaced or removed, and watches the
+  feed file itself with `fs.watch` (kqueue on macOS, inotify on Linux), which
+  sees each append. The second watcher matters on macOS: the native watcher
+  reports appends only once the writer closes the file, so a script that keeps
+  the feed open would otherwise show nothing until it exits. On each change
+  the host reads new complete lines from its cursor and pushes them to the
   server in batches of at most 2,000 events or 512 KiB. As a safety net, each
-  open watch checks the feed's size every 30 s; if the file changed and the
-  watcher reported nothing, the host reads the new lines and polls every
-  second until the watcher reports again.
+  open watch checks the feed's size every 30 s; if the file changed and
+  neither watcher reported it, the host reads the new lines and polls every
+  second until a watcher reports again.
 - **Server.** One watch per run, shared by every connected page. A new page
   gets the run's recorded events (the last 10,000) and then live events, over
   server-sent events. `Last-Event-ID` resumes after the last event the page
-  saw, so a remount or reconnect never replays from the start. If a pushed
+  saw, so a remount or reconnect never replays from the start. A page that has
+  seen more lines than the server makes the server read the file to its end
+  first, so it gets a reset only when the file really was emptied. If a pushed
   batch is lost, the server reads the gap from the file. If the host worker
   restarts, the server watches again from the same cursor.
 - **Client.** `<run>.live.js` builds the stream URL from its own `src`, so it

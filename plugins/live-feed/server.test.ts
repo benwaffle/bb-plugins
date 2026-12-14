@@ -1,4 +1,4 @@
-import { appendFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExperimentalHostWatchListener } from "@get-bb/plugin-sdk/host";
@@ -234,6 +234,40 @@ describe("stream route", () => {
     await stream.cancel();
   });
 
+  it("pushes appends from a writer that keeps the feed open", async () => {
+    const { harness, cli } = await load();
+    const { key } = await initRun(cli);
+    const stream = frames(await harness.fetchHttp("GET", streamUrl(key)));
+    await stream.until((seen) => seen.some((frame) => frame.event === "caught-up"));
+    // No touch(): the directory watcher stays silent, as macOS's native
+    // watcher does until the writer closes the file.
+    const writer = await open(join(root, "live", "build.jsonl"), "a");
+    try {
+      await writer.write('{"n":1}\n');
+      await stream.until((seen) => seen.some((frame) => frame.id === 1), 1000);
+      await writer.write('{"n":2}\n');
+      await stream.until((seen) => seen.some((frame) => frame.id === 2), 1000);
+    } finally {
+      await writer.close();
+    }
+    await stream.cancel();
+  });
+
+  it("resumes a page that is ahead of the watch without a false reset", async () => {
+    const { harness, cli } = await load({ watchFeedFile: false });
+    const { key } = await initRun(cli);
+    const first = frames(await harness.fetchHttp("GET", streamUrl(key)));
+    await first.until((seen) => seen.some((frame) => frame.event === "caught-up"));
+    // Neither watcher reports these lines, so the server has not seen them.
+    await appendFile(join(root, "live", "build.jsonl"), '{"n":1}\n{"n":2}\n{"n":3}\n');
+    const second = frames(await harness.fetchHttp("GET", streamUrl(key), { headers: { "Last-Event-ID": "2" } }));
+    await second.until((seen) => seen.some((frame) => frame.event === "caught-up"));
+    expect(second.seen.some((frame) => frame.event === "reset")).toBe(false);
+    expect(second.seen.filter((frame) => frame.event === "message").map((frame) => frame.id)).toEqual([3]);
+    await first.until((seen) => seen.some((frame) => frame.id === 3));
+    await Promise.all([first.cancel(), second.cancel()]);
+  });
+
   it("resumes after Last-Event-ID instead of replaying from the start", async () => {
     const { harness, cli } = await load();
     const { key } = await initRun(cli);
@@ -380,11 +414,11 @@ describe("stream route", () => {
   });
 
   it("falls back to polling when the watcher reports nothing", async () => {
-    const { harness, cli, stop } = await load({ safetyCheckMs: 20, fallbackPollMs: 10 });
+    const { harness, cli, stop } = await load({ safetyCheckMs: 20, fallbackPollMs: 10, watchFeedFile: false });
     const { key } = await initRun(cli);
     const stream = frames(await harness.fetchHttp("GET", streamUrl(key)));
     await stream.until((seen) => seen.some((frame) => frame.event === "caught-up"));
-    // No touch(): the fake watcher stays silent, as a broken native watcher would.
+    // No touch() and no file watcher: nothing reports the appends.
     await appendFile(join(root, "live", "build.jsonl"), '{"via":"fallback"}\n');
     await stream.until((seen) => seen.some((frame) => frame.id === 1), 2000);
     await appendFile(join(root, "live", "build.jsonl"), '{"via":"fallback","n":2}\n');

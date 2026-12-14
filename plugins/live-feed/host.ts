@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, watch as watchFile, type FSWatcher } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -19,10 +19,14 @@ const SIGNAL_MAX_BYTES = 512 * 1024;
 /** Bytes per read call, bounded by the 8 MiB host RPC output limit. */
 const READ_MAX_BYTES = 4 * 1024 * 1024;
 /**
- * The native watcher pushes every change. As a safety net, each open watch
- * checks the feed's size this often; if the file changed and the watcher
- * reported nothing, the watcher is treated as silent and the feed is polled
- * at FALLBACK_POLL_MS until the watcher reports again.
+ * Two watchers push changes: bb's native watcher on the live directory sees
+ * the feed created, replaced or removed, and a watcher on the open feed file
+ * sees each append. The second one matters on macOS, where the native
+ * watcher reports appends to a file only once its writer closes it, so a
+ * script that keeps the feed open would otherwise go unseen until it exits.
+ * As a safety net, each open watch checks the feed's size this often; if the
+ * file changed and neither watcher reported it, the feed is polled at
+ * FALLBACK_POLL_MS until a watcher reports again.
  */
 export const SAFETY_CHECK_MS = 30_000;
 export const FALLBACK_POLL_MS = 1_000;
@@ -30,6 +34,8 @@ export const FALLBACK_POLL_MS = 1_000;
 export interface HostEntryOptions {
   safetyCheckMs?: number;
   fallbackPollMs?: number;
+  /** Whether to watch the feed file for appends; tests turn it off to exercise the other paths. */
+  watchFeedFile?: boolean;
 }
 
 type Context = ExperimentalHostRpcContext<HostSignals>;
@@ -39,8 +45,15 @@ interface Watch {
   handle: FileHandle | null;
   cursor: FeedCursor;
   subscription: ExperimentalHostWatchSubscription | null;
+  /** Watches the file behind `handle` for appends. */
+  fileWatcher: FSWatcher | null;
+  watchFeedFile: boolean;
+  /** Called by either watcher when the feed may have changed. */
+  wake: () => void;
   /** The drain in progress, so change deliveries never read concurrently. */
   draining: Promise<void>;
+  /** Whether a drain is queued behind the one in progress. */
+  drainQueued: boolean;
   closed: boolean;
   /** The pending safety check or fallback poll. */
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -151,8 +164,31 @@ async function closeWatch(watchId: string): Promise<boolean> {
   if (watch.timer !== undefined) clearTimeout(watch.timer);
   await watch.draining.catch(() => {});
   await watch.subscription?.dispose().catch(() => {});
+  watch.fileWatcher?.close();
   await watch.handle?.close().catch(() => {});
   return true;
+}
+
+/**
+ * Watch the feed file that was just opened. fs.watch follows the file it
+ * found at the path, so a replaced feed needs a new watcher; drain arms one
+ * each time it opens the feed. If the platform cannot watch the file, the
+ * directory watcher and the safety check still cover it.
+ */
+function armFileWatcher(watch: Watch): void {
+  watch.fileWatcher?.close();
+  watch.fileWatcher = null;
+  if (!watch.watchFeedFile) return;
+  try {
+    const watcher = watchFile(watch.feed, { persistent: false }, () => watch.wake());
+    watcher.on("error", () => {
+      watcher.close();
+      if (watch.fileWatcher === watcher) watch.fileWatcher = null;
+    });
+    watch.fileWatcher = watcher;
+  } catch {
+    watch.fileWatcher = null;
+  }
 }
 
 /**
@@ -166,6 +202,8 @@ async function drain(watchId: string, watch: Watch, directory: string, context: 
   if (watch.handle !== null && (await replaced(watch.handle, watch.feed))) {
     await watch.handle.close().catch(() => {});
     watch.handle = null;
+    watch.fileWatcher?.close();
+    watch.fileWatcher = null;
     watch.cursor = START_OF_FEED;
     await context.experimental_emitSignal("events", {
       watchId,
@@ -178,6 +216,8 @@ async function drain(watchId: string, watch: Watch, directory: string, context: 
   if (watch.handle === null) {
     watch.handle = await openFeed(directory, watch.feed);
     if (watch.handle === null) return;
+    // Armed before reading, so an append after this point wakes another drain.
+    armFileWatcher(watch);
   }
   for (;;) {
     if (watch.closed) return;
@@ -215,6 +255,7 @@ export function isFeedChange(changed: string, feed: string, run: string): boolea
 export function createHostEntry(options: HostEntryOptions = {}) {
   const safetyCheckMs = options.safetyCheckMs ?? SAFETY_CHECK_MS;
   const fallbackPollMs = options.fallbackPollMs ?? FALLBACK_POLL_MS;
+  const watchFeedFile = options.watchFeedFile ?? true;
   return experimental_defineHostEntry({
     contract: hostContract,
     experimental_signals: hostSignals,
@@ -290,19 +331,30 @@ export function createHostEntry(options: HostEntryOptions = {}) {
           handle: null,
           cursor,
           subscription: null,
+          fileWatcher: null,
+          watchFeedFile,
+          wake: () => {},
           draining: Promise.resolve(),
+          drainQueued: false,
           closed: false,
           timer: undefined,
         };
         watches.set(watchId, watch);
-        // Whether the watcher reported a feed change since the last check,
+        // Whether a watcher reported a feed change since the last check,
         // and the feed's size at that check.
         let reported = false;
         let checkedSize = -1;
         let polling = false;
+        // A burst of changes queues at most one drain behind the running one;
+        // that drain reads everything appended up to when it starts.
         const schedule = () => {
+          if (watch.drainQueued) return;
+          watch.drainQueued = true;
           watch.draining = watch.draining
-            .then(() => drain(watchId, watch, paths.directory, context))
+            .then(() => {
+              watch.drainQueued = false;
+              return drain(watchId, watch, paths.directory, context);
+            })
             .catch(async (error: unknown) => {
               if (watch.closed) return;
               await context
@@ -312,6 +364,10 @@ export function createHostEntry(options: HostEntryOptions = {}) {
                 })
                 .catch(() => {});
             });
+        };
+        watch.wake = () => {
+          reported = true;
+          schedule();
         };
         try {
           watch.subscription = await context.experimental_watch(
@@ -326,10 +382,7 @@ export function createHostEntry(options: HostEntryOptions = {}) {
               const touched =
                 event.kind === "rescan-required" ||
                 event.changes.some((change) => isFeedChange(change.path, paths.feed, run));
-              if (touched) {
-                reported = true;
-                schedule();
-              }
+              if (touched) watch.wake();
             },
           );
         } catch (error) {
