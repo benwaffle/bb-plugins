@@ -18,6 +18,19 @@ const SIGNAL_MAX_EVENTS = 2000;
 const SIGNAL_MAX_BYTES = 512 * 1024;
 /** Bytes per read call, bounded by the 8 MiB host RPC output limit. */
 const READ_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * The native watcher pushes every change. As a safety net, each open watch
+ * checks the feed's size this often; if the file changed and the watcher
+ * reported nothing, the watcher is treated as silent and the feed is polled
+ * at FALLBACK_POLL_MS until the watcher reports again.
+ */
+export const SAFETY_CHECK_MS = 30_000;
+export const FALLBACK_POLL_MS = 1_000;
+
+export interface HostEntryOptions {
+  safetyCheckMs?: number;
+  fallbackPollMs?: number;
+}
 
 type Context = ExperimentalHostRpcContext<HostSignals>;
 
@@ -29,6 +42,8 @@ interface Watch {
   /** The drain in progress, so change deliveries never read concurrently. */
   draining: Promise<void>;
   closed: boolean;
+  /** The pending safety check or fallback poll. */
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 const watches = new Map<string, Watch>();
@@ -133,6 +148,7 @@ async function closeWatch(watchId: string): Promise<boolean> {
   if (watch === undefined) return false;
   watches.delete(watchId);
   watch.closed = true;
+  if (watch.timer !== undefined) clearTimeout(watch.timer);
   await watch.draining.catch(() => {});
   await watch.subscription?.dispose().catch(() => {});
   await watch.handle?.close().catch(() => {});
@@ -196,7 +212,9 @@ export function isFeedChange(changed: string, feed: string, run: string): boolea
   return changed === feed || changed === `${run}.jsonl` || changed.endsWith(`/${run}.jsonl`);
 }
 
-export function createHostEntry() {
+export function createHostEntry(options: HostEntryOptions = {}) {
+  const safetyCheckMs = options.safetyCheckMs ?? SAFETY_CHECK_MS;
+  const fallbackPollMs = options.fallbackPollMs ?? FALLBACK_POLL_MS;
   return experimental_defineHostEntry({
     contract: hostContract,
     experimental_signals: hostSignals,
@@ -274,8 +292,14 @@ export function createHostEntry() {
           subscription: null,
           draining: Promise.resolve(),
           closed: false,
+          timer: undefined,
         };
         watches.set(watchId, watch);
+        // Whether the watcher reported a feed change since the last check,
+        // and the feed's size at that check.
+        let reported = false;
+        let checkedSize = -1;
+        let polling = false;
         const schedule = () => {
           watch.draining = watch.draining
             .then(() => drain(watchId, watch, paths.directory, context))
@@ -302,14 +326,36 @@ export function createHostEntry() {
               const touched =
                 event.kind === "rescan-required" ||
                 event.changes.some((change) => isFeedChange(change.path, paths.feed, run));
-              if (touched) schedule();
+              if (touched) {
+                reported = true;
+                schedule();
+              }
             },
           );
         } catch (error) {
           await closeWatch(watchId);
           throw error;
         }
+        const check = async () => {
+          if (watch.closed) return;
+          const size = await lstat(paths.feed).then((stats) => stats.size, () => -1);
+          const changed = checkedSize !== -1 && size !== checkedSize;
+          checkedSize = size;
+          if (reported) {
+            polling = false;
+          } else if (changed) {
+            polling = true;
+            schedule();
+          } else {
+            polling = false;
+          }
+          reported = false;
+          if (watch.closed) return;
+          watch.timer = setTimeout(() => void check(), polling ? fallbackPollMs : safetyCheckMs);
+          watch.timer.unref?.();
+        };
         schedule();
+        void check();
         return { watching: true };
       },
 

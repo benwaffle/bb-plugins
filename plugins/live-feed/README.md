@@ -3,7 +3,8 @@
 Live updates from any script to a page shown inline in bb chat. A command
 appends JSON lines to a file in thread storage; a page of any design,
 shown with bb's `inline-vis` directive, receives each line the moment it is
-written. Nothing polls, and it works when bb runs on a remote machine.
+written. Updates are pushed, not polled, and it works when bb runs on a
+remote machine.
 
 ```sh
 bb live init build
@@ -38,7 +39,10 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
   remote. `bb live init` creates the files there. While a page is connected,
   the host watches the `live/` directory with the daemon's native file
   watcher, reads new complete lines from its cursor, and pushes them to the
-  server in batches of at most 2,000 events or 512 KiB.
+  server in batches of at most 2,000 events or 512 KiB. As a safety net, each
+  open watch checks the feed's size every 30 s; if the file changed and the
+  watcher reported nothing, the host reads the new lines and polls every
+  second until the watcher reports again.
 - **Server.** One watch per run, shared by every connected page. A new page
   gets the run's recorded events (the last 10,000) and then live events, over
   server-sent events. `Last-Event-ID` resumes after the last event the page
