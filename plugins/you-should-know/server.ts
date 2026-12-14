@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { QUOTE_INTRO, REALTIME_CHANNEL, TAG_LABELS, quoteNote } from "./channel.js";
-import { createChecker, type CheckResult, type CheckerConfig } from "./checker.js";
+import { createChecker, skipReason, type CheckResult, type CheckerConfig } from "./checker.js";
 import {
   DEFAULT_CONTEXT_CHARACTERS,
   DEFAULT_MIN_TOOL_CALLS,
@@ -146,6 +146,13 @@ export default function plugin(bb: BbPluginApi): void {
       experimental_schema: contextCharactersSchema,
       default: DEFAULT_CONTEXT_CHARACTERS,
     },
+    otherProviders: {
+      type: "boolean",
+      label: "Check threads of other providers",
+      description:
+        "Also check Codex, Pi, and other non-Claude Code threads. Off by default: a check sends the thread's transcript to Anthropic through the primary machine's Claude Code login.",
+      default: false,
+    },
     claudePath: {
       type: "string",
       label: "claude path",
@@ -173,6 +180,7 @@ export default function plugin(bb: BbPluginApi): void {
       minToolCalls: values.minToolCalls,
       minTurnSeconds: values.minTurnSeconds,
       contextCharacters: values.contextCharacters,
+      otherProviders: values.otherProviders,
       claudePath: values.claudePath === "" ? null : values.claudePath,
     };
   }
@@ -249,6 +257,8 @@ export default function plugin(bb: BbPluginApi): void {
             return {
               threadId: thread.id,
               projectId: thread.projectId,
+              providerId: thread.providerId,
+              skipped: skipReason(thread, values),
               enabled: effective.enabled,
               from: effective.source,
               checking: checker.isChecking(thread.id),
@@ -267,6 +277,7 @@ export default function plugin(bb: BbPluginApi): void {
       minToolCalls: values.minToolCalls,
       minTurnSeconds: values.minTurnSeconds,
       contextCharacters: values.contextCharacters,
+      otherProviders: values.otherProviders,
       claude,
       overrides,
       checks: { count: checkRuns.length, outcomes, usage: checkUsage },
@@ -290,6 +301,7 @@ export default function plugin(bb: BbPluginApi): void {
       `Model: ${values.model}`,
       `Checks after a turn with ${values.minToolCalls}+ tool calls or ${values.minTurnSeconds}s+`,
       `Transcript budget: ${values.contextCharacters} characters`,
+      `Providers checked: ${values.otherProviders ? "all" : "Claude Code only"}`,
       `claude: ${claude.claudePath ?? "not found"}${claude.loggedIn === true ? " (logged in)" : ""}${claude.message === null ? "" : ` — ${claude.message}`}`,
       ...formatOverrides(overrides).map((line) => `Override: ${line}`),
       `Checks recorded: ${checkRuns.length}${checkRuns.length === 0 ? "" : ` (${Object.entries(outcomes).map(([name, n]) => `${n} ${name}`).join(", ")})`}`,
@@ -299,6 +311,7 @@ export default function plugin(bb: BbPluginApi): void {
     if (threadView !== null) {
       lines.push(
         `Thread ${threadView.threadId}: ${threadView.enabled ? "on" : "off"} (from the ${threadView.from} setting)${threadView.checking ? ", checking now" : ""}`,
+        threadView.skipped === null ? "Never skipped: checked after long turns" : `Skipped: ${threadView.skipped}`,
         threadView.note === null ? "No note on screen" : formatNote(threadView.note),
       );
     }

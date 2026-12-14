@@ -27,10 +27,21 @@ A check runs on `thread.idle` only when the turn that just finished ran at
 least **Minimum tool calls** (default 5) or lasted at least **Minimum turn
 length** (default 120 s). Only one check runs per thread at a time, and none
 runs while a note is on screen. A turn is checked once. A new turn expires the
-note on screen and cancels a running check. The plugin never checks hidden,
-archived, or deleted threads, or threads that any plugin created, such as
-composer-predictions helpers. It reads only bb's normalized event log, so
-threads of every provider are checked.
+note on screen and cancels a running check.
+
+The plugin never checks, and `check` refuses too:
+
+- hidden, archived, or deleted threads;
+- threads with a non-null `originPluginId` (created by a plugin, such as
+  composer-predictions helpers), except `originPluginId: "automations"`:
+  automation runs are checked like user threads;
+- threads whose `providerId` is not `claude-code`, unless the
+  `otherProviders` setting is on, because a check sends the transcript to
+  Anthropic through the primary machine's Claude Code login.
+
+`status --thread <id>` prints the rule that skips a thread (`Skipped: …`), or
+`Never skipped`. The plugin reads only bb's normalized event log, so any
+provider's thread works once `otherProviders` allows it.
 
 ## Commands
 
@@ -51,7 +62,7 @@ bb you-should-know reset --thread <id> | --project <id> [--json]
 - `status` prints the settings, whether `claude` is found and logged in, the
   overrides, how many checks ran and their outcomes, and the average tokens
   and list-price cost of a check and of an explainer. `--thread` adds whether
-  that thread is on, which setting decided it, and its note.
+  that thread is on, which setting decided it, any skip rule, and its note.
 - `list` prints recent notes with their ids, tags, topics, and statuses:
   `shown`, `known`, `discussed`, `dismissed`, or `expired`. `--known` prints
   the known topics instead. `--checks` prints the check log: each check and
@@ -84,6 +95,7 @@ bb you-should-know reset --thread <id> | --project <id> [--json]
 | `minToolCalls` | `5` | Tool calls that make a turn long enough to check. |
 | `minTurnSeconds` | `120` | Seconds that make a turn long enough to check. |
 | `contextCharacters` | `60000` | Most transcript characters sent with a check. |
+| `otherProviders` | `false` | Also check threads of providers other than Claude Code. |
 | `claudePath` | empty | Absolute path to `claude`; empty searches `PATH`. |
 
 The plugin settings page also lists project and thread overrides, each with a

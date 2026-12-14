@@ -13,7 +13,8 @@ above the composer:
 > Learn more · Knew this already · Dismiss
 
 The idea comes from Claude Code's built-in "You should know" mod. This plugin
-uses its own prompt and works in bb threads of every provider.
+uses its own prompt. It checks Claude Code threads by default, and threads of
+any provider once **Check threads of other providers** is on.
 
 ## Install
 
@@ -62,9 +63,20 @@ the check when:
 - a note is already on screen in the thread,
 - or the turn has already been checked.
 
-It never checks hidden, archived, or deleted threads, or threads that a plugin
-created, such as Composer Predictions' helpers. A new turn cancels a running
-check.
+It never checks:
+
+- hidden, archived, or deleted threads;
+- threads a plugin created (a non-null `originPluginId`), such as this
+  plugin's or Composer Predictions' helpers. Automation runs are the
+  exception: bb stamps their threads `originPluginId: "automations"`, and they
+  are checked like any thread you started;
+- threads whose provider is not Claude Code, unless **Check threads of other
+  providers** is on. A check sends the transcript to Anthropic through the
+  primary machine's Claude Code login, so a Codex or Pi transcript does not go
+  there unless you ask for it.
+
+`bb you-should-know status --thread <id>` prints which of these rules skips a
+thread. A new turn cancels a running check.
 
 The check sends three things:
 
@@ -76,8 +88,8 @@ The check sends three things:
 
 The reply is either `{"note": null}` or a tag, one sentence, and a short topic
 label. A topic that matches a known or recent one is dropped. Reasoning is
-never sent. Only bb's normalized events are read, so threads of every provider
-work.
+never sent. Only bb's normalized events are read, so any provider's thread
+can be checked once the setting allows it.
 
 `claude` runs on the primary machine from an empty temporary directory with
 `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, no slash commands,
@@ -111,6 +123,7 @@ Every command takes `--json`.
 | Minimum tool calls | 5 | A turn with this many tool calls is checked. |
 | Minimum turn length (seconds) | 120 | A turn that ran this long is checked. |
 | Transcript budget (characters) | 60000 | Most conversation sent with a check. |
+| Check threads of other providers | off | Also check Codex, Pi, and other non-Claude Code threads, sending their transcripts to Anthropic. |
 | claude path | empty | Absolute path to `claude` on the primary machine. Empty searches `PATH`, `~/.local/bin`, `~/.claude/local`, and the Homebrew bin directories. |
 
 ## Storage
