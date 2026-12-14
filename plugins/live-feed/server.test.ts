@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ExperimentalHostWatchListener } from "@get-bb/plugin-sdk/host";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHostEntry, threadStorageBase } from "./host.js";
+import { createHostEntry, threadStorageBase, type HostEntryOptions } from "./host.js";
 import { DONE_GRACE_MS, MAX_STREAMS_PER_RUN, REVOKED_RECORD_TTL_MS } from "./runs.js";
 import plugin from "./server.js";
 
@@ -34,8 +34,8 @@ afterEach(async () => {
  * directory. File watches are recorded so a test can deliver a change the
  * way the daemon's native watcher does.
  */
-async function load() {
-  const entry = createHostEntry();
+async function load(hostOptions?: HostEntryOptions) {
+  const entry = createHostEntry(hostOptions);
   const lifecycle = new AbortController();
   // eslint-disable-next-line prefer-const
   let fake: ReturnType<typeof createFakePluginHost>;
@@ -377,6 +377,20 @@ describe("stream route", () => {
     const reads = harness.experimental_hostRpcCalls.filter((call) => call.method === "read").map((call) => (call.input as { maxEvents: number }).maxEvents);
     expect(Math.max(...reads)).toBeLessThanOrEqual(10_000);
     await stream.cancel();
+  });
+
+  it("falls back to polling when the watcher reports nothing", async () => {
+    const { harness, cli, stop } = await load({ safetyCheckMs: 20, fallbackPollMs: 10 });
+    const { key } = await initRun(cli);
+    const stream = frames(await harness.fetchHttp("GET", streamUrl(key)));
+    await stream.until((seen) => seen.some((frame) => frame.event === "caught-up"));
+    // No touch(): the fake watcher stays silent, as a broken native watcher would.
+    await appendFile(join(root, "live", "build.jsonl"), '{"via":"fallback"}\n');
+    await stream.until((seen) => seen.some((frame) => frame.id === 1), 2000);
+    await appendFile(join(root, "live", "build.jsonl"), '{"via":"fallback","n":2}\n');
+    await stream.until((seen) => seen.some((frame) => frame.id === 2), 2000);
+    await stream.cancel();
+    await stop();
   });
 
   it("closes every stream and watch when the plugin is disposed", async () => {
