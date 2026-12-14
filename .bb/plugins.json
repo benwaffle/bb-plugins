@@ -38,6 +38,10 @@
     {
       "name": "wallpaper",
       "source": "./plugins/wallpaper"
+    },
+    {
+      "name": "you-should-know",
+      "source": "./plugins/you-should-know"
     }
   ]
 }
