@@ -27,7 +27,7 @@ const STATUS_TIMEOUT_MS = 10_000;
 const USAGE = [
   `Usage: bb ${CLI_NAME} <command> [--json]`,
   "  status [--thread <id>]            settings, claude login, overrides, and check cost",
-  "  list [--thread <id>] [--known]    recent notes, or the topics marked known",
+  "  list [--thread <id>] [--known | --checks]  recent notes, known topics, or the check log with costs",
   "  show <threadId>                   the note on screen in a thread",
   "  check <threadId>                  check a thread now, ignoring the turn-size gate",
   "  learn <noteId>                    fetch and print the explainer",
@@ -45,6 +45,7 @@ interface ParsedArgv {
   readonly json: boolean;
   readonly all: boolean;
   readonly known: boolean;
+  readonly checks: boolean;
   readonly thread: string | null;
   readonly project: string | null;
 }
@@ -54,6 +55,7 @@ export function parseArgv(argv: readonly string[]): ParsedArgv | { error: string
   let json = false;
   let all = false;
   let known = false;
+  let checks = false;
   let thread: string | null = null;
   let project: string | null = null;
   for (let index = 0; index < argv.length; index += 1) {
@@ -61,6 +63,7 @@ export function parseArgv(argv: readonly string[]): ParsedArgv | { error: string
     if (arg === "--json") json = true;
     else if (arg === "--all") all = true;
     else if (arg === "--known") known = true;
+    else if (arg === "--checks") checks = true;
     else if (arg === "--thread" || arg === "--project") {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--")) return { error: `${arg} needs an id` };
@@ -71,7 +74,7 @@ export function parseArgv(argv: readonly string[]): ParsedArgv | { error: string
     else positionals.push(arg);
   }
   const [command = null, ...rest] = positionals;
-  return { command, positionals: rest, json, all, known, thread, project };
+  return { command, positionals: rest, json, all, known, checks, thread, project };
 }
 
 function formatTokens(usage: NonNullable<CheckRecord["usage"]>): string {
@@ -81,6 +84,12 @@ function formatTokens(usage: NonNullable<CheckRecord["usage"]>): string {
 
 function formatNote(note: Note): string {
   return `${note.id}  [${TAG_LABELS[note.tag]}] ${note.text}\n    topic: ${note.topic} · ${note.status} · thread ${note.threadId} · ${new Date(note.createdAt).toISOString()}`;
+}
+
+function formatCheckRecord(entry: CheckRecord): string {
+  const head = `${new Date(entry.at).toISOString()}  ${entry.kind} ${entry.outcome}  thread ${entry.threadId}  ${(entry.durationMs / 1000).toFixed(1)}s  ${entry.transcriptChars} chars  ${entry.model}`;
+  const detail = entry.usage === null ? "" : `\n    ${formatTokens(entry.usage)}`;
+  return `${head}${detail}${entry.error === null ? "" : `\n    ${entry.error}`}`;
 }
 
 function formatOverrides(overrides: Overrides): string[] {
@@ -328,7 +337,7 @@ export default function plugin(bb: BbPluginApi): void {
     summary: "Notes about things you would likely miss after long agent turns",
     commands: [
       { name: "status", summary: "Settings, claude login, overrides, and the measured cost of checks", usage: `bb ${CLI_NAME} status [--thread <id>] [--json]` },
-      { name: "list", summary: "Recent notes, or with --known the topics marked known", usage: `bb ${CLI_NAME} list [--thread <id>] [--known] [--json]` },
+      { name: "list", summary: "Recent notes; --known lists known topics, --checks the check log with tokens and cost", usage: `bb ${CLI_NAME} list [--thread <id>] [--known | --checks] [--json]` },
       { name: "show", summary: "The note on screen in a thread", usage: `bb ${CLI_NAME} show <threadId> [--json]` },
       { name: "check", summary: "Check a thread now, ignoring the turn-size gate", usage: `bb ${CLI_NAME} check <threadId> [--json]` },
       { name: "learn", summary: "Fetch and print a note's explainer (Learn more)", usage: `bb ${CLI_NAME} learn <noteId> [--json]` },
@@ -350,6 +359,12 @@ export default function plugin(bb: BbPluginApi): void {
           case "status":
             return out(await statusCommand(parsed, ctx.signal));
           case "list": {
+            if (parsed.checks) {
+              const records = (await store.checks()).filter(
+                (entry) => parsed.thread === null || entry.threadId === parsed.thread,
+              );
+              return out(parsed.json ? JSON.stringify(records) : records.length === 0 ? "No checks recorded" : records.map(formatCheckRecord).join("\n"));
+            }
             if (parsed.known) {
               const known = await store.known();
               return out(

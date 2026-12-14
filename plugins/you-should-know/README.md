@@ -89,7 +89,7 @@ and every check counts toward that plan's usage.
 | Command | What it does |
 | --- | --- |
 | `bb you-should-know status [--thread <id>]` | Settings, claude login, overrides, outcomes, and the average tokens and cost of a check and an explainer. |
-| `bb you-should-know list [--thread <id>] [--known]` | Recent notes, or the topics marked known. |
+| `bb you-should-know list [--thread <id>] [--known \| --checks]` | Recent notes, the topics marked known, or the check log with each check's outcome, tokens, and cost. |
 | `bb you-should-know show <threadId>` | The note on screen in a thread. |
 | `bb you-should-know check <threadId>` | Check a thread now, ignoring the turn-size gate; prints the outcome and its cost. |
 | `bb you-should-know learn <noteId>` | Learn more. |

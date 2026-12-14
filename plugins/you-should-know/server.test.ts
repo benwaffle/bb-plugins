@@ -225,6 +225,16 @@ describe("CLI", () => {
     expect(result.stdout).toContain("Average check: 5903 tokens in (900 cache read, 5000 cache write), 40 out, $0.0200 at list price");
   });
 
+  it("lists the check log with tokens and cost", async () => {
+    const t = setup();
+    await t.idle();
+    const text = (await t.harness.runCli(["list", "--checks"])).stdout ?? "";
+    expect(text).toContain("check note  thread thr_pay");
+    expect(text).toContain("5903 tokens in");
+    const records = JSON.parse((await t.harness.runCli(["list", "--checks", "--thread", "thr_other", "--json"])).stdout ?? "");
+    expect(records).toEqual([]);
+  });
+
   it("quotes a note for the main session and marks it discussed", async () => {
     const t = setup();
     await t.idle();
