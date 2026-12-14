@@ -183,7 +183,7 @@ export function NoteCard() {
     >
       <p className="m-0 flex min-w-0 items-start gap-2">
         <Icon
-          name={headsUp ? "TriangleAlert" : "Lightbulb"}
+          name={headsUp ? "AlertTriangle" : "Info"}
           fallback="Info"
           aria-hidden
           className={`mt-0.5 size-3.5 shrink-0 ${headsUp ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"}`}

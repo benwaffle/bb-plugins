@@ -36,7 +36,7 @@ threads of every provider are checked.
 
 ```
 bb you-should-know status [--thread <id>] [--json]
-bb you-should-know list [--thread <id>] [--known] [--json]
+bb you-should-know list [--thread <id>] [--known | --checks] [--json]
 bb you-should-know show <threadId> [--json]
 bb you-should-know check <threadId> [--json]
 bb you-should-know learn <noteId> [--json]
@@ -54,7 +54,9 @@ bb you-should-know reset --thread <id> | --project <id> [--json]
   that thread is on, which setting decided it, and its note.
 - `list` prints recent notes with their ids, tags, topics, and statuses:
   `shown`, `known`, `discussed`, `dismissed`, or `expired`. `--known` prints
-  the known topics instead.
+  the known topics instead. `--checks` prints the check log: each check and
+  explainer with its outcome, duration, transcript size, tokens, and
+  list-price cost, or the error.
 - `show` prints the note on screen in a thread.
 - `check` checks a thread now. It ignores the turn-size gate, the on/off
   settings, and the note already on screen, and prints the outcome and its
