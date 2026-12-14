@@ -1,6 +1,6 @@
 import type { Tag } from "./contract.js";
 
-export const NOTE_MAX_CHARS = 220;
+export const NOTE_MAX_CHARS = 280;
 export const TOPIC_MAX_CHARS = 80;
 export const EXPLANATION_MAX_CHARS = 1_200;
 
@@ -132,10 +132,18 @@ export function parseCheckReply(reply: string): ParsedNote | null {
   const cleanText = oneLine(text);
   const cleanTopic = normalizeTopic(topic);
   if (cleanText.length === 0 || cleanTopic.length === 0) return null;
-  if (cleanText.length > NOTE_MAX_CHARS) {
-    throw new Error(`The note is longer than ${NOTE_MAX_CHARS} characters`);
-  }
-  return { tag, text: cleanText, topic: cleanTopic.slice(0, TOPIC_MAX_CHARS) };
+  return { tag, text: clipNote(cleanText), topic: cleanTopic.slice(0, TOPIC_MAX_CHARS) };
+}
+
+/**
+ * A note that runs long is still worth showing, so it is cut at a word
+ * boundary instead of thrown away with the request already paid for.
+ */
+export function clipNote(text: string): string {
+  if (text.length <= NOTE_MAX_CHARS) return text;
+  const cut = text.slice(0, NOTE_MAX_CHARS - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > NOTE_MAX_CHARS / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/u, "")}…`;
 }
 
 /** Lowercase words only, so the same concern compares equal across checks. */

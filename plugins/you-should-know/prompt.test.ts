@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECK_SYSTEM, checkPrompt, cleanExplanation, normalizeTopic, parseCheckReply } from "./prompt.js";
+import { CHECK_SYSTEM, NOTE_MAX_CHARS, checkPrompt, cleanExplanation, normalizeTopic, parseCheckReply } from "./prompt.js";
 
 describe("parseCheckReply", () => {
   it("reads nothing-to-say as null", () => {
@@ -18,7 +18,13 @@ describe("parseCheckReply", () => {
     expect(() => parseCheckReply("I think you should know about retries")).toThrow();
     expect(() => parseCheckReply('{"suggestion": null}')).toThrow(/no note/);
     expect(() => parseCheckReply('{"note": {"tag": "fyi", "text": "x", "topic": "y"}}')).toThrow(/tag/);
-    expect(() => parseCheckReply(JSON.stringify({ note: { tag: "heads_up", text: "x".repeat(300), topic: "t" } }))).toThrow(/longer/);
+  });
+
+  it("cuts an overlong note at a word boundary instead of dropping it", () => {
+    const text = `${"word ".repeat(80)}end.`;
+    const parsed = parseCheckReply(JSON.stringify({ note: { tag: "heads_up", text, topic: "t" } }));
+    expect(parsed?.text.length).toBeLessThanOrEqual(NOTE_MAX_CHARS);
+    expect(parsed?.text.endsWith("word…")).toBe(true);
   });
 });
 

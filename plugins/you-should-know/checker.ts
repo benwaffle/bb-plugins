@@ -11,6 +11,7 @@ import {
 import { effectiveEnabled, type CheckRecord, type Store } from "./store.js";
 import {
   TRANSCRIPT_EVENT_TYPES,
+  bounded,
   buildTranscript,
   isLongTurn,
   latestTurnStats,
@@ -198,7 +199,7 @@ export function createChecker(deps: CheckerDeps) {
     try {
       parsed = parseCheckReply(reply.text);
     } catch (error) {
-      return finish("error", null, `Unusable reply: ${errorMessage(error)}`);
+      return finish("error", null, `Unusable reply: ${errorMessage(error)}: ${bounded(reply.text.trim(), 300)}`);
     }
     if (parsed === null) return finish("none", null, null);
     if (await store.isRepeat(parsed.topic)) return finish("duplicate", null, null);
