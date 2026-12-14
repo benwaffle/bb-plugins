@@ -1,5 +1,6 @@
 import { constants } from "node:fs";
-import { lstat, open, type FileHandle } from "node:fs/promises";
+import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
+import path from "node:path";
 
 /** The longest line a feed may contain. Longer lines become a skipped event. */
 export const MAX_LINE_BYTES = 64 * 1024;
@@ -78,6 +79,19 @@ export async function openFeed(
     if (!stats.isFile()) {
       await handle.close();
       throw new Error("the feed is not a regular file");
+    }
+    // The live directory could have been swapped for a symlink between the
+    // lstat above and the open. Confirm it still resolves inside its parent
+    // and that the opened file is the one at its real path.
+    const [realDirectory, realParent] = await Promise.all([
+      realpath(directory).catch(() => null),
+      realpath(path.dirname(directory)).catch(() => null),
+    ]);
+    const plain = realDirectory !== null && realParent !== null && realDirectory === path.join(realParent, path.basename(directory));
+    const atPath = plain ? await lstat(path.join(realDirectory, path.basename(feed))).catch(() => null) : null;
+    if (atPath === null || atPath.dev !== stats.dev || atPath.ino !== stats.ino) {
+      await handle.close();
+      throw new Error("the live directory changed while the feed was opened");
     }
     return handle;
   } catch (error) {

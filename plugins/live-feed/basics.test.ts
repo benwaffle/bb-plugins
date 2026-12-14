@@ -106,6 +106,9 @@ describe("slow pages", () => {
     for (let i = 0; i < 100 && !stream.closed; i += 1) stream.send(`data: ${"x".repeat(100)}\n\n`);
     expect(stream.closed).toBe(true);
     expect(closed).toBe(1);
+    // The body errors, dropping what was queued, rather than waiting for the
+    // page to drain it.
+    await expect(stream.response.body!.getReader().read()).rejects.toThrow(/slow client/);
   });
 });
 
@@ -116,5 +119,13 @@ describe("replay budget", () => {
     expect(kept.at(-1)!.id).toBe(300);
     expect(kept.length).toBeLessThan(300);
     expect(kept.reduce((sum, event) => sum + ("data" in event ? event.data.length : 0), 0)).toBeLessThanOrEqual(REPLAY_MAX_BYTES);
+  });
+
+  it("counts UTF-8 bytes, not characters", () => {
+    // Each "€" is three bytes, so 300 of these events hold about 54 MB.
+    const events = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, data: `"${"€".repeat(60_000)}"`, done: false }));
+    const kept = trimReplay(events);
+    const bytes = kept.reduce((sum, event) => sum + ("data" in event ? Buffer.byteLength(event.data) : 0), 0);
+    expect(bytes).toBeLessThanOrEqual(REPLAY_MAX_BYTES);
   });
 });

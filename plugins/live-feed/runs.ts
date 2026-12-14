@@ -529,7 +529,7 @@ export function trimReplay(events: FeedEvent[]): FeedEvent[] {
   let start = events.length;
   while (start > 0 && events.length - start < REPLAY_MAX_EVENTS) {
     const event = events[start - 1]!;
-    const size = "data" in event ? event.data.length + 32 : 48;
+    const size = "data" in event ? Buffer.byteLength(event.data) + 32 : 48;
     if (bytes + size > REPLAY_MAX_BYTES) break;
     bytes += size;
     start -= 1;
