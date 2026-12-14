@@ -161,11 +161,11 @@ export function NoteCard() {
       >
         <span>Dismissed.</span>
         <span>Turn off suggestions for</span>
-        <button type="button" className={BUTTON} onClick={() => void turnOff("thread", dismissedLine.threadId)}>
+        <button type="button" className={`${BUTTON} underline underline-offset-2`} onClick={() => void turnOff("thread", dismissedLine.threadId)}>
           this thread
         </button>
         <span>or</span>
-        <button type="button" className={BUTTON} onClick={() => void turnOff("project", dismissedLine.projectId)}>
+        <button type="button" className={`${BUTTON} underline underline-offset-2`} onClick={() => void turnOff("project", dismissedLine.projectId)}>
           this project
         </button>
       </div>
