@@ -102,7 +102,11 @@ export function openSseStream(options: {
       // desiredSize is the room left under highWaterMark; below zero means
       // the page is not reading fast enough.
       if ((controller.desiredSize ?? 0) - bytes.byteLength < 0) {
-        stream.close();
+        // Error the body rather than closing it: a graceful close would keep
+        // the queued bytes and the connection until the page read them all,
+        // after onClose has already given the stream's slot back.
+        controller.error(new Error("slow client"));
+        finish();
         return;
       }
       try {

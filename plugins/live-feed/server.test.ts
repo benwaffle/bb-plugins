@@ -5,7 +5,7 @@ import type { ExperimentalHostWatchListener } from "@get-bb/plugin-sdk/host";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHostEntry, threadStorageBase, type HostEntryOptions } from "./host.js";
-import { DONE_GRACE_MS, MAX_STREAMS_PER_RUN, REVOKED_RECORD_TTL_MS } from "./runs.js";
+import { DONE_GRACE_MS, MAX_KEY_AGE_MS, MAX_STREAMS_PER_RUN, REVOKED_RECORD_TTL_MS } from "./runs.js";
 import plugin from "./server.js";
 
 const HOST = "host-1";
@@ -201,6 +201,9 @@ describe("stream route", () => {
       harness.fetchHttp("GET", streamUrl(key, "build", "thr_other")),
       harness.fetchHttp("GET", streamUrl(key, "../build")),
       harness.fetchHttp("GET", streamUrl(key, "build", "../thr_test")),
+      harness.fetchHttp("GET", streamUrl(key, "build", "THR_TEST")),
+      harness.fetchHttp("GET", streamUrl(key, "build", "thr_test%2F..%2Fthr_test")),
+      harness.fetchHttp("GET", streamUrl(key, "build", "")),
     ]);
     for (const response of responses) {
       expect(response.status).toBe(404);
@@ -232,6 +235,23 @@ describe("stream route", () => {
     await stream.until((seen) => seen.some((frame) => frame.id === 3));
     expect(stream.seen.at(-1)).toEqual({ event: "message", id: 3, data: '{"pct":30}' });
     await stream.cancel();
+  });
+
+  it("refuses a key once it is 24 hours old, and revokes the run", async () => {
+    const { harness, cli } = await load();
+    const { key } = await initRun(cli);
+    expect((await harness.fetchHttp("GET", streamUrl(key))).status).toBe(200);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + MAX_KEY_AGE_MS);
+    try {
+      expect((await harness.fetchHttp("GET", streamUrl(key))).status).toBe(404);
+    } finally {
+      vi.useRealTimers();
+    }
+    await vi.waitFor(async () => {
+      expect((await cli("status", "build")).stdout).toMatch(/ended/);
+      expect(await readFile(join(root, "live", "build.live.js"), "utf8")).not.toContain(key);
+    });
   });
 
   it("pushes appends from a writer that keeps the feed open", async () => {
