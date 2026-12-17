@@ -106,13 +106,26 @@ time.sleep(600)
 ' >"$tmp/hang-port" &
 server_pids+=($!)
 
-for _ in $(seq 50); do
+for _ in $(seq 300); do
   [[ -s "$tmp/port" && -s "$tmp/hang-port" ]] && break
   sleep 0.1
 done
 port="$(cat "$tmp/port")"
 hang_port="$(cat "$tmp/hang-port")"
-[[ -n "$port" && -n "$hang_port" ]] || fail "fixture servers did not start"
+if [[ -z "$port" || -z "$hang_port" ]]; then
+  listener_state() {
+    local state="exited"
+    kill -0 "$2" 2>/dev/null && state="alive"
+    if [[ -s "$1" ]]; then
+      echo "$(basename "$1") has a port, pid $2 $state"
+    else
+      echo "$(basename "$1") is empty, pid $2 $state"
+    fi
+  }
+  fail "fixture servers did not start within 30s:" \
+    "$(listener_state "$tmp/port" "${server_pids[0]}");" \
+    "$(listener_state "$tmp/hang-port" "${server_pids[1]}")"
+fi
 base="http://127.0.0.1:$port"
 
 cat >"$tmp/plugins.json" <<EOF
