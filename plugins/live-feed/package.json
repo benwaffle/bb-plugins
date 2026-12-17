@@ -1,0 +1,77 @@
+{
+  "name": "bb-plugin-live-feed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Live updates from any script to an inline page in bb chat: append JSON lines to a file, and a page shown with inline-vis receives them as they are written.",
+  "license": "MIT",
+  "author": "Ben Iofel",
+  "homepage": "https://github.com/benwaffle/bb-plugins/tree/main/plugins/live-feed#readme",
+  "bugs": {
+    "url": "https://github.com/benwaffle/bb-plugins/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/benwaffle/bb-plugins.git",
+    "directory": "plugins/live-feed"
+  },
+  "keywords": [
+    "bb",
+    "bb-plugin",
+    "progress",
+    "live",
+    "sse"
+  ],
+  "engines": {
+    "bb": ">=0.46",
+    "bbPluginSdk": ">=0.6.68"
+  },
+  "bb": {
+    "name": "Live feed",
+    "description": "Live updates from any script to an inline page in bb chat: append JSON lines to a file, and a page shown with inline-vis receives them as they are written.",
+    "branding": {
+      "icon": "Activity"
+    },
+    "server": "./server.ts",
+    "host": "./host.ts",
+    "skills": [
+      "skills"
+    ]
+  },
+  "files": [
+    "dist/server.js",
+    "dist/server.meta.json",
+    "dist/host.js",
+    "dist/host.js.map",
+    "dist/host.meta.json",
+    "README.md",
+    "skills",
+    "server.ts",
+    "host.ts",
+    "client.ts",
+    "contract.ts",
+    "feed.ts",
+    "keys.ts",
+    "names.ts",
+    "runs.ts",
+    "sse.ts"
+  ],
+  "scripts": {
+    "build": "env -u BB_CLI bb plugin build .",
+    "typecheck": "tsc --noEmit",
+    "types:check": "env -u BB_CLI bb plugin types --check .",
+    "types:refresh": "env -u BB_CLI bb plugin types .",
+    "test": "vitest run --config vitest.config.ts",
+    "check": "npm run types:check && npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.68",
+    "@types/node": "^22.0.0",
+    "bb-app": "0.46.2-nightly.39799382507.1",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.1"
+  }
+}

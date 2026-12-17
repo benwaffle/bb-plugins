@@ -42,6 +42,10 @@
     {
       "name": "you-should-know",
       "source": "./plugins/you-should-know"
+    },
+    {
+      "name": "live-feed",
+      "source": "./plugins/live-feed"
     }
   ]
 }
