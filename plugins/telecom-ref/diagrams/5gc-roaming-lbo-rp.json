@@ -1,8 +1,8 @@
 {
   "id": "5gc-roaming-lbo-rp",
-  "title": "5GC roaming",
-  "group": "5gc-roaming",
-  "variant": "Local breakout, reference points",
+  "title": "5GC",
+  "group": "5gc",
+  "axes": { "Roaming": "Local breakout", "View": "Reference points" },
   "summary": "Local breakout roaming as point-to-point reference points, each line that crosses between the PLMNs labelled with the roles at its ends: the visited AMF reaches the home UDM, AUSF, and NSSAAF (N8, N12, N58), the visited SMF the home UDM (N10), the vPCF the hPCF (N24), and the vNRF the hNRF (N27). The session, its UPF, and the data network stay in the VPLMN.",
   "figures": [
     {

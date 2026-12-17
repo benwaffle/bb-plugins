@@ -65,7 +65,7 @@ def diagram_lines(interfaces: list[dict], nfs: list[dict]) -> list[str]:
         drawn = {edge["if"] for edge in d["edges"]}
         for figure in d["figures"]:
             shows = figure["shows"]
-            lines.append(f"| {d['id']} ({d['title']} · {d['variant']}) | {figure['doc']} Figure {figure['figure']} | {len(shows)} "
+            lines.append(f"| {d['id']} ({d['title']} · {', '.join(d['axes'].values()) or 'Default'}) | {figure['doc']} Figure {figure['figure']} | {len(shows)} "
                          f"| {sum(1 for i in shows if i in drawn)} | {sum(1 for i in shows if i in d.get('omitted', {}))} |")
     def listing(ids: set[str]) -> str:
         return ", ".join(sorted((names.get(i, i) for i in ids), key=str.lower))

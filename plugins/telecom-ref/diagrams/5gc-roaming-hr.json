@@ -1,8 +1,8 @@
 {
   "id": "5gc-roaming-hr",
-  "title": "5GC roaming",
-  "group": "5gc-roaming",
-  "variant": "Home routed",
+  "title": "5GC",
+  "group": "5gc",
+  "axes": { "Roaming": "Home routed", "View": "Service-based" },
   "summary": "Home-routed roaming in service-based form: the V-SMF and visited UPF hand the PDU session to the H-SMF and home UPF over N16 (Nsmf) and N9, and the two PLMNs' service-based interfaces meet only through the vSEPP and hSEPP over N32-c and N32-f.",
   "figures": [
     {

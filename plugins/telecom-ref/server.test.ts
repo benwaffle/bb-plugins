@@ -101,7 +101,7 @@ describe("bb telecom-ref", () => {
     const harness = await host();
     const result = await harness.behavior.runCli(["diagram", "list"]);
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("5gc-sba\t5GC non-roaming · Service-based\tTS 23.501 Fig 4.2.3-1");
+    expect(result.stdout).toContain("5gc-sba\t5GC · Non-roaming, Service-based\tTS 23.501 Fig 4.2.3-1");
     expect(result.stdout).toContain("interworking\t");
   });
 

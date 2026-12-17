@@ -2,7 +2,7 @@
   "id": "interworking",
   "title": "EPC and 5GC interworking",
   "group": "interworking",
-  "variant": "Non-roaming",
+  "axes": { "Roaming": "Non-roaming" },
   "summary": "EPC/E-UTRAN on the left and 5GS on the right share combined nodes: HSS + UDM, SMF + PGW-C, and UPF + PGW-U. N26 between MME and AMF carries the MM and EPS bearer contexts for handover; it is optional.",
   "figures": [
     {

@@ -12,17 +12,21 @@ const CUT = 10;
 
 /**
  * Colours come from bb's theme tokens, so the diagram follows the active
- * palette in light and dark. Control-plane lines are dashed and thin,
- * user-plane lines solid and thick, as the 3GPP figures for IMS draw them.
+ * palette in light and dark. Control-plane lines are dashed, thin, and blue;
+ * user-plane lines solid, thick, and orange, as the 3GPP figures for IMS
+ * draw them in line style. The two hues sit at one lightness, so each reads
+ * on a light and a dark canvas, and the line style tells them apart without colour.
  */
+export const CONTROL_COLOR = "oklch(0.62 0.15 255)";
+export const USER_COLOR = "oklch(0.68 0.16 55)";
 const STYLE = `
-.trd { --trd-line: color-mix(in oklch, var(--foreground) 58%, var(--background)); --trd-box: color-mix(in oklch, var(--foreground) 4%, var(--background)); --trd-box-edge: color-mix(in oklch, var(--foreground) 38%, var(--background)); }
+.trd { --trd-line: ${CONTROL_COLOR}; --trd-user: ${USER_COLOR}; --trd-box: color-mix(in oklch, var(--foreground) 4%, var(--background)); --trd-box-edge: color-mix(in oklch, var(--foreground) 38%, var(--background)); }
 .trd text { font-family: inherit; }
 .trd-region rect, .trd-region path { fill: none; stroke: color-mix(in oklch, var(--foreground) 30%, var(--background)); stroke-width: 1; stroke-dasharray: 6 4; }
 .trd-region text { fill: var(--muted-foreground); font-size: ${REGION_FONT}px; font-weight: 500; letter-spacing: 0.02em; }
 .trd-bus { stroke: var(--trd-box-edge); stroke-width: 5; stroke-linecap: round; }
 .trd-line { fill: none; stroke: var(--trd-line); stroke-width: 1.25; stroke-dasharray: 5 3; stroke-linejoin: round; transition: opacity 120ms, stroke 120ms; }
-.trd-line[data-plane="user"] { stroke: var(--foreground); stroke-width: 2.4; stroke-dasharray: none; }
+.trd-line[data-plane="user"] { stroke: var(--trd-user); stroke-width: 2.4; stroke-dasharray: none; }
 .trd-line[data-bus] { stroke-dasharray: none; }
 .trd-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; }
 .trd-label { fill: var(--foreground); font-size: ${LABEL_FONT}px; font-weight: 500; paint-order: stroke; stroke: var(--background); stroke-width: 4px; stroke-linejoin: round; }
@@ -34,9 +38,11 @@ const STYLE = `
 .trd-target:focus-visible .trd-ring { stroke: var(--ring); }
 .trd-dim { opacity: 0.22; }
 .trd-lit .trd-box { stroke: var(--foreground); stroke-width: 1.75; }
-.trd-lit .trd-line, .trd-lit.trd-line { stroke: var(--foreground); }
+.trd-lit .trd-line, .trd-lit.trd-line { stroke-width: 2.2; }
+.trd-lit .trd-line[data-plane="user"], .trd-lit.trd-line[data-plane="user"] { stroke-width: 3.4; }
 .trd-picked .trd-box { fill: color-mix(in oklch, var(--foreground) 12%, var(--background)); stroke: var(--foreground); stroke-width: 2.25; }
 .trd-picked .trd-line { stroke-width: 3; }
+.trd-picked .trd-line[data-plane="user"] { stroke-width: 4; }
 `;
 
 /** What the pointer or keyboard is on: a whole node, one row of it, or an edge by index. */

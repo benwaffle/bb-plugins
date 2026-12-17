@@ -1,8 +1,8 @@
 {
   "id": "5gc-roaming-hr-rp",
-  "title": "5GC roaming",
-  "group": "5gc-roaming",
-  "variant": "Home routed, reference points",
+  "title": "5GC",
+  "group": "5gc",
+  "axes": { "Roaming": "Home routed", "View": "Reference points" },
   "summary": "Home-routed roaming as point-to-point reference points, each line that crosses between the PLMNs labelled with the roles at its ends: the visited AMF reaches the home UDM, AUSF, and NSSAAF (N8, N12, N58), the V-SMF hands the session to the H-SMF over N16 and the visited UPF to the home UPF over N9, and the PCF, NSSF, and NRF pairs meet over N24, N31, and N27.",
   "figures": [
     {

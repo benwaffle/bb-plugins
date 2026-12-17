@@ -2,7 +2,7 @@
   "id": "interworking-roaming-lbo",
   "title": "EPC and 5GC interworking",
   "group": "interworking",
-  "variant": "Roaming, local breakout",
+  "axes": { "Roaming": "Local breakout" },
   "summary": "Interworking for a roaming UE with local breakout: the combined SMF + PGW-C and UPF + PGW-U sit in the VPLMN, and only subscription data and home policy stay home. The MME reaches the HSS + UDM over S6a, the AMF over N8, and the SMF over N10, and the vPCF reaches the hPCF over N24.",
   "figures": [
     {

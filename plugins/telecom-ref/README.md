@@ -46,7 +46,9 @@ bb plugin install path:. --plugin telecom-ref
   interworking, and IMS with the P-CSCF visited or home), each laid out
   after the 3GPP figure it cites. A line that crosses between the visited
   and home networks is labelled with its reference point and the role at
-  each end, as `N27 - vNRF_hNRF`. Every box and interface line is a
+  each end, as `N27 - vNRF_hNRF`. Each family has one row of option buttons per choice
+  that varies (roaming, access, gateways, view); control-plane lines are
+  blue and dashed, user-plane lines orange and solid. Every box and interface line is a
   button: hovering or focusing one lights it and what it connects to, and
   picking one shows its entry beside the diagram. Ctrl or Cmd with the wheel
   zooms, a drag pans, and + - 0 work from the keyboard. Each entry's page

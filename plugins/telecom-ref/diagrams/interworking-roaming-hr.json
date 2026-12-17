@@ -2,7 +2,7 @@
   "id": "interworking-roaming-hr",
   "title": "EPC and 5GC interworking",
   "group": "interworking",
-  "variant": "Roaming, home routed",
+  "axes": { "Roaming": "Home routed" },
   "summary": "Interworking for a roaming UE with home-routed traffic: the combined SMF + PGW-C and UPF + PGW-U are in the HPLMN. From the VPLMN the SGW reaches them over S8-C and S8-U, the V-SMF and visited UPF over N16 and N9, the MME and AMF reach the HSS + UDM over S6a and N8, and the v-PCF reaches the h-PCF over N24.",
   "figures": [
     {

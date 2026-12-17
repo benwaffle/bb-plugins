@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { entityShortName, entityTitle, type Dataset } from "./dataset";
-import { DiagramCanvas } from "./diagram-canvas";
+import { CONTROL_COLOR, DiagramCanvas, USER_COLOR } from "./diagram-canvas";
 import type { Diagram } from "./diagram-types";
-import { DIAGRAMS, diagramById, diagramShows, diagramsShowing, diagramSubPath, edgeLabel, endTitle, groupLeaders, groupOf } from "./diagrams";
+import { axesOf, DIAGRAMS, diagramById, diagramShows, diagramsShowing, diagramSubPath, edgeLabel, endTitle, groupLeaders, pickDiagram } from "./diagrams";
 import { firstSentence, PANEL_PATH } from "./format";
 import type { Entity } from "./types";
 import { KindBadge, SECTION_HEADING, SpecPill, useOpenEntity } from "./ui";
@@ -139,13 +139,13 @@ function Legend() {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
       <span className="flex items-center gap-1.5">
         <svg width="22" height="6" aria-hidden>
-          <line x1="0" x2="22" y1="3" y2="3" stroke="currentColor" strokeWidth="1.25" strokeDasharray="5 3" />
+          <line x1="0" x2="22" y1="3" y2="3" stroke={CONTROL_COLOR} strokeWidth="1.25" strokeDasharray="5 3" />
         </svg>
         Control plane
       </span>
       <span className="flex items-center gap-1.5">
         <svg width="22" height="6" aria-hidden>
-          <line x1="0" x2="22" y1="3" y2="3" stroke="var(--foreground)" strokeWidth="2.4" />
+          <line x1="0" x2="22" y1="3" y2="3" stroke={USER_COLOR} strokeWidth="2.4" />
         </svg>
         User plane
       </span>
@@ -172,7 +172,7 @@ export function DiagramPage({ dataset, id, focus }: { dataset: Dataset; id: stri
   const diagram = (id ? diagramById(id) : undefined) ?? DIAGRAMS[0]!;
   const picked = focus && dataset.byId.has(focus) ? focus : null;
   const entity = picked ? dataset.byId.get(picked) : undefined;
-  const views = groupOf(diagram);
+  const axes = axesOf(diagram.group);
   const onPick = (next: string) => openDiagram(diagram.id, next === picked ? null : next);
 
   return (
@@ -195,7 +195,10 @@ export function DiagramPage({ dataset, id, focus }: { dataset: Dataset; id: stri
                   key={leader.group}
                   type="button"
                   aria-current={active ? "page" : undefined}
-                  onClick={() => openDiagram(leader.id, picked && diagramShows(leader, picked) ? picked : null)}
+                  onClick={() => {
+                    const next = pickDiagram(leader.group, diagram.axes);
+                    openDiagram(next.id, picked && diagramShows(next, picked) ? picked : null);
+                  }}
                   className={`${TAB} ${active ? "bg-foreground/[0.08] font-medium text-foreground" : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground"}`}
                 >
                   {leader.title}
@@ -206,29 +209,40 @@ export function DiagramPage({ dataset, id, focus }: { dataset: Dataset; id: stri
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="text-lg font-semibold tracking-tight text-foreground">{diagram.title}</h1>
-          {views.length > 1 ? (
-            <div role="group" aria-label="View" className="flex flex-wrap items-center rounded-md bg-foreground/[0.05] p-0.5">
-              {views.map((view) => (
-                <button
-                  key={view.id}
-                  type="button"
-                  aria-pressed={view.id === diagram.id}
-                  onClick={() => openDiagram(view.id, picked && diagramShows(view, picked) ? picked : null)}
-                  className={`h-6 rounded px-2.5 text-xs transition-[background-color,color] duration-150 ${view.id === diagram.id ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  {view.variant}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span className="text-xs text-muted-foreground">{diagram.variant}</span>
-          )}
           <span className="flex flex-wrap gap-1.5">
             {diagram.figures.map((figure) => (
               <SpecPill key={`${figure.doc}-${figure.figure}`} spec={{ doc: figure.doc, clause: figure.clause }} />
             ))}
           </span>
         </div>
+        {axes.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {axes.map(({ axis, values }) => (
+              <div key={axis} role="group" aria-label={axis} className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">{axis}</span>
+                <div className="flex flex-wrap items-center rounded-md bg-foreground/[0.05] p-0.5">
+                  {values.map((value) => {
+                    const active = diagram.axes[axis] === value;
+                    const next = pickDiagram(diagram.group, { ...diagram.axes, [axis]: value }, axis);
+                    const exact = Object.entries(diagram.axes).every(([other, current]) => other === axis || next.axes[other] === current);
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={active}
+                        title={exact ? undefined : `No ${value} view with the other options; switches them too`}
+                        onClick={() => openDiagram(next.id, picked && diagramShows(next, picked) ? picked : null)}
+                        className={`h-6 rounded px-2.5 text-xs transition-[background-color,color] duration-150 ${active ? "bg-background text-foreground shadow-xs" : exact ? "text-muted-foreground hover:text-foreground" : "text-muted-foreground/60 hover:text-foreground"}`}
+                      >
+                        {value}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <p className="max-w-[90ch] text-[13px] text-muted-foreground">{diagram.summary}</p>
         <Legend />
       </header>

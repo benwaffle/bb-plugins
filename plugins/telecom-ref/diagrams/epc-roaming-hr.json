@@ -1,8 +1,8 @@
 {
   "id": "epc-roaming-hr",
-  "title": "EPC roaming",
-  "group": "epc-roaming",
-  "variant": "Home routed",
+  "title": "EPC",
+  "group": "epc",
+  "axes": { "Roaming": "Home routed", "Access": "3GPP", "Gateways": "Combined" },
   "summary": "A roaming UE's traffic is routed home: the visited network's SGW reaches the home PDN Gateway over S8, and the visited MME reaches the home HSS over S6a. Policy (Gx, Rx) stays in the home network.",
   "figures": [
     {

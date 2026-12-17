@@ -1,8 +1,8 @@
 {
   "id": "epc-roaming-lbo",
-  "title": "EPC roaming",
-  "group": "epc-roaming",
-  "variant": "Local breakout",
+  "title": "EPC",
+  "group": "epc",
+  "axes": { "Roaming": "Local breakout", "Access": "3GPP", "Gateways": "Combined" },
   "summary": "Local breakout with the home operator's application functions only: the PDN Gateway is in the visited network and reaches the visited operator's PDN over SGi. The V-PCRF talks to the H-PCRF over S9, and the AF in the home network reaches the H-PCRF over Rx.",
   "figures": [
     {
