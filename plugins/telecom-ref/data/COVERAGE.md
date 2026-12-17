@@ -52,28 +52,28 @@ labels; each is drawn or listed as omitted with a reason (checked by `diagrams.t
 
 | Diagram | Figure | Shown | Drawn | Omitted |
 | --- | --- | ---: | ---: | ---: |
-| 5gc-roaming-hr-rp (5GC roaming · Home routed, reference points) | TS 23.501 Figure 4.2.4-6 | 21 | 21 | 0 |
-| 5gc-roaming-hr-rp (5GC roaming · Home routed, reference points) | TS 23.501 Figure 4.2.4-7 | 1 | 1 | 0 |
-| 5gc-roaming-hr (5GC roaming · Home routed) | TS 23.501 Figure 4.2.4-3 | 18 | 18 | 0 |
-| 5gc-roaming-lbo-rp (5GC roaming · Local breakout, reference points) | TS 23.501 Figure 4.2.4-4 | 18 | 18 | 0 |
-| 5gc-roaming-lbo-rp (5GC roaming · Local breakout, reference points) | TS 23.501 Figure 4.2.4-7 | 1 | 1 | 0 |
-| 5gc-roaming-lbo (5GC roaming · Local breakout) | TS 23.501 Figure 4.2.4-1 | 18 | 18 | 0 |
-| 5gc-rp (5GC non-roaming · Reference points) | TS 23.501 Figure 4.2.3-2 | 20 | 20 | 0 |
-| 5gc-sba (5GC non-roaming · Service-based) | TS 23.501 Figure 4.2.3-1 | 18 | 18 | 0 |
-| epc-cups (EPC non-roaming · CUPS split) | TS 23.401 Figure 4.2.1-1 | 13 | 13 | 0 |
-| epc-cups (EPC non-roaming · CUPS split) | TS 23.214 Figure 4.2.1-1 | 24 | 16 | 8 |
-| epc-cups (EPC non-roaming · CUPS split) | TS 23.402 Figure 4.2.2-1 | 17 | 12 | 5 |
-| epc-roaming-hr (EPC roaming · Home routed) | TS 23.401 Figure 4.2.2-1 | 13 | 13 | 0 |
-| epc-roaming-lbo (EPC roaming · Local breakout) | TS 23.401 Figure 4.2.2-2 | 14 | 14 | 0 |
-| epc-roaming-n3gpp-hr (EPC roaming · Non-3GPP access, home routed) | TS 23.402 Figure 4.2.3-1 | 18 | 15 | 3 |
-| epc-roaming-n3gpp-lbo (EPC roaming · Non-3GPP access, local breakout) | TS 23.402 Figure 4.2.3-4 | 18 | 15 | 3 |
-| epc (EPC non-roaming · Combined gateways) | TS 23.401 Figure 4.2.1-1 | 13 | 13 | 0 |
-| epc (EPC non-roaming · Combined gateways) | TS 23.402 Figure 4.2.2-1 | 17 | 12 | 5 |
-| ims-roaming-pcscf-home (IMS · Roaming, P-CSCF in HPLMN) | TS 23.228 Figure M.2.1.1-1 | 5 | 5 | 0 |
-| ims-roaming-pcscf-visited (IMS · Roaming, P-CSCF in VPLMN) | TS 23.228 Figure M.1.1.1 | 6 | 6 | 0 |
-| ims (IMS · Reference architecture) | TS 23.228 Figure 4.0 | 27 | 27 | 0 |
-| interworking-roaming-hr (EPC and 5GC interworking · Roaming, home routed) | TS 23.501 Figure 4.3.2-2 | 18 | 18 | 0 |
-| interworking-roaming-lbo (EPC and 5GC interworking · Roaming, local breakout) | TS 23.501 Figure 4.3.2-1 | 16 | 16 | 0 |
+| 5gc-roaming-hr-rp (5GC · Home routed, Reference points) | TS 23.501 Figure 4.2.4-6 | 21 | 21 | 0 |
+| 5gc-roaming-hr-rp (5GC · Home routed, Reference points) | TS 23.501 Figure 4.2.4-7 | 1 | 1 | 0 |
+| 5gc-roaming-hr (5GC · Home routed, Service-based) | TS 23.501 Figure 4.2.4-3 | 18 | 18 | 0 |
+| 5gc-roaming-lbo-rp (5GC · Local breakout, Reference points) | TS 23.501 Figure 4.2.4-4 | 18 | 18 | 0 |
+| 5gc-roaming-lbo-rp (5GC · Local breakout, Reference points) | TS 23.501 Figure 4.2.4-7 | 1 | 1 | 0 |
+| 5gc-roaming-lbo (5GC · Local breakout, Service-based) | TS 23.501 Figure 4.2.4-1 | 18 | 18 | 0 |
+| 5gc-rp (5GC · Non-roaming, Reference points) | TS 23.501 Figure 4.2.3-2 | 20 | 20 | 0 |
+| 5gc-sba (5GC · Non-roaming, Service-based) | TS 23.501 Figure 4.2.3-1 | 18 | 18 | 0 |
+| epc-cups (EPC · Non-roaming, 3GPP + non-3GPP, CUPS split) | TS 23.401 Figure 4.2.1-1 | 13 | 13 | 0 |
+| epc-cups (EPC · Non-roaming, 3GPP + non-3GPP, CUPS split) | TS 23.214 Figure 4.2.1-1 | 24 | 16 | 8 |
+| epc-cups (EPC · Non-roaming, 3GPP + non-3GPP, CUPS split) | TS 23.402 Figure 4.2.2-1 | 17 | 12 | 5 |
+| epc-roaming-hr (EPC · Home routed, 3GPP, Combined) | TS 23.401 Figure 4.2.2-1 | 13 | 13 | 0 |
+| epc-roaming-lbo (EPC · Local breakout, 3GPP, Combined) | TS 23.401 Figure 4.2.2-2 | 14 | 14 | 0 |
+| epc-roaming-n3gpp-hr (EPC · Home routed, 3GPP + non-3GPP, Combined) | TS 23.402 Figure 4.2.3-1 | 18 | 15 | 3 |
+| epc-roaming-n3gpp-lbo (EPC · Local breakout, 3GPP + non-3GPP, Combined) | TS 23.402 Figure 4.2.3-4 | 18 | 15 | 3 |
+| epc (EPC · Non-roaming, 3GPP + non-3GPP, Combined) | TS 23.401 Figure 4.2.1-1 | 13 | 13 | 0 |
+| epc (EPC · Non-roaming, 3GPP + non-3GPP, Combined) | TS 23.402 Figure 4.2.2-1 | 17 | 12 | 5 |
+| ims-roaming-pcscf-home (IMS · P-CSCF in HPLMN) | TS 23.228 Figure M.2.1.1-1 | 5 | 5 | 0 |
+| ims-roaming-pcscf-visited (IMS · P-CSCF in VPLMN) | TS 23.228 Figure M.1.1.1 | 6 | 6 | 0 |
+| ims (IMS · Non-roaming) | TS 23.228 Figure 4.0 | 27 | 27 | 0 |
+| interworking-roaming-hr (EPC and 5GC interworking · Home routed) | TS 23.501 Figure 4.3.2-2 | 18 | 18 | 0 |
+| interworking-roaming-lbo (EPC and 5GC interworking · Local breakout) | TS 23.501 Figure 4.3.2-1 | 16 | 16 | 0 |
 | interworking (EPC and 5GC interworking · Non-roaming) | TS 23.501 Figure 4.3.1-1 | 15 | 15 | 0 |
 
 Interfaces drawn in at least one diagram (102 of 299): Cr, Cx, Dh, Dx, Gm, Gx, Gy, Gz, Ici, Iq, ISC, Iu-PS, Ix, Izi, LTE-Uu, Ma, Mb, Mg, Mi, Mj, Mk, Mm, Mn, Mp, Mr, Mr', Ms, Mw, Mx, N1, N10, N11, N12, N13, N14, N15, N16, N2, N22, N24, N26, N27, N3, N31, N32, N38, N4, N5, N58, N59, N6, N7, N8, N80, N81, N9, Naf, Namf, Nausf, Neasdf, Nnef, Nnrf, Nnsacf, Nnssaaf, Nnssf, Npcf, NR-Uu, Nsmf, Nudm, Rc, Rx, S1-MME, S1-U, S10, S11, S11-U, S12, S2a, S2b, S3, S4, S5, S6a, S6b, S6d, S8, S9, Sd, SGi, Sh, STa, SWa, SWd, SWm, SWn, SWu, SWx, Sxa, Sxb, Sxc, Ut, Uu.

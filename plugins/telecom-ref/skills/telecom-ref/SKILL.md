@@ -126,6 +126,10 @@ figures it cites:
 | `5gc-roaming-hr` / `5gc-roaming-lbo` | 5GC roaming, service-based, with vSEPP and hSEPP over N32-c and N32-f | TS 23.501 Fig 4.2.4-3, 4.2.4-1 |
 | `5gc-roaming-hr-rp` / `5gc-roaming-lbo-rp` | 5GC roaming as reference points (N8, N10, N12, N16, N24, N27, N31, N58, N9) | TS 23.501 Fig 4.2.4-6, 4.2.4-4, 4.2.4-7 |
 
+The diagram page offers one row of option buttons per choice that varies in a
+family (Roaming, Access, Gateways, View); control-plane lines draw blue and
+dashed, user-plane lines orange and solid.
+
 `diagram show <id>` prints a diagram as an adjacency list: each box with
 its network function ids, then each interface line as `label (interface
 id, protocol, plane): end — end`, then the interfaces the cited figures

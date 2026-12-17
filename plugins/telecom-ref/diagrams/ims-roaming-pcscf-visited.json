@@ -2,7 +2,7 @@
   "id": "ims-roaming-pcscf-visited",
   "title": "IMS",
   "group": "ims",
-  "variant": "Roaming, P-CSCF in VPLMN",
+  "axes": { "Roaming": "P-CSCF in VPLMN" },
   "summary": "IMS local breakout with the P-CSCF in the visited network: the UE registers through the visited P-CSCF, whose signalling reaches the home S-CSCF through the visited and home IBCFs (Ici), with media through their TrGWs (Izi). The V-PCRF or vPCF serves the P-CSCF over Rx or N5, and in EPS reaches the H-PCRF over S9.",
   "figures": [
     {

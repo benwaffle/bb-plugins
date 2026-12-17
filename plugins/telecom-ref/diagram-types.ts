@@ -86,10 +86,16 @@ export interface DiagramFigure {
 
 export interface Diagram {
   id: string;
+  /** The family name, the same for every view of it: "5GC". */
   title: string;
-  /** Diagrams in one group are views of the same architecture, switched with a toggle. */
+  /** The architecture family: "epc", "5gc", "interworking", "ims". Diagrams of a family are views of it. */
   group: string;
-  /** The toggle label within the group: "Service-based", "Reference points". */
+  /**
+   * The options that tell the family's views apart, as axis to value: Roaming "Home routed", View
+   * "Reference points". The page shows one row of option buttons per axis that varies in the family.
+   */
+  axes: Record<string, string>;
+  /** The views' short name, the axes' values joined: "Home routed, Reference points". Set when the diagrams load. */
   variant: string;
   summary: string;
   figures: DiagramFigure[];

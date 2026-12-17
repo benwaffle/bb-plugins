@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bundledDataset } from "./dataset";
 import { lintLayout } from "./diagram-layout";
 import type { Diagram } from "./diagram-types";
-import { DIAGRAMS, diagramRefsText, diagramsShowing, diagramText, edgeLabel, nodeLabel, roamingRoles, validateDiagrams } from "./diagrams";
+import { axesOf, DIAGRAMS, diagramRefsText, diagramsShowing, diagramText, edgeLabel, nodeLabel, pickDiagram, roamingRoles, validateDiagrams } from "./diagrams";
 
 const dataset = bundledDataset();
 
@@ -13,6 +13,7 @@ function sample(): Diagram {
     title: "Sample",
     group: "sample",
     variant: "Test",
+    axes: {},
     summary: "",
     figures: [{ doc: "TS 23.401", clause: "4.2.1", figure: "4.2.1-1", title: "", shows: ["if/S11"] }],
     width: 400,
@@ -59,6 +60,37 @@ describe("bundled diagrams", () => {
   });
 });
 
+describe("option buttons", () => {
+  it("offers one axis per choice that varies in a family", () => {
+    expect(axesOf("5gc")).toEqual([
+      { axis: "Roaming", values: ["Non-roaming", "Home routed", "Local breakout"] },
+      { axis: "View", values: ["Service-based", "Reference points"] },
+    ]);
+    expect(axesOf("epc").map((axis) => axis.axis)).toEqual(["Roaming", "Access", "Gateways"]);
+    expect(axesOf("ims")).toEqual([{ axis: "Roaming", values: ["Non-roaming", "P-CSCF in VPLMN", "P-CSCF in HPLMN"] }]);
+  });
+
+  it("gives every view of a family its own options", () => {
+    const seen = new Set(DIAGRAMS.map((diagram) => `${diagram.group}/${JSON.stringify(Object.entries(diagram.axes).sort())}`));
+    expect(seen.size).toBe(DIAGRAMS.length);
+    expect(DIAGRAMS.find((diagram) => diagram.id === "5gc-roaming-hr-rp")?.variant).toBe("Home routed, Reference points");
+  });
+
+  it("keeps the other options when one changes", () => {
+    const hrRp = DIAGRAMS.find((diagram) => diagram.id === "5gc-roaming-hr-rp")!;
+    expect(pickDiagram("5gc", { ...hrRp.axes, Roaming: "Local breakout" }, "Roaming").id).toBe("5gc-roaming-lbo-rp");
+    expect(pickDiagram("5gc", { ...hrRp.axes, View: "Service-based" }, "View").id).toBe("5gc-roaming-hr");
+    expect(pickDiagram("5gc", hrRp.axes).id).toBe("5gc-roaming-hr-rp");
+  });
+
+  it("falls back to the nearest view when a combination has no diagram", () => {
+    const epc = DIAGRAMS.find((diagram) => diagram.id === "epc")!;
+    expect(pickDiagram("epc", { ...epc.axes, Gateways: "CUPS split" }, "Gateways").id).toBe("epc-cups");
+    expect(pickDiagram("epc", { ...epc.axes, Access: "3GPP" }, "Access").axes.Access).toBe("3GPP");
+    expect(pickDiagram("interworking", { Roaming: "Local breakout" }, "Roaming").id).toBe("interworking-roaming-lbo");
+  });
+});
+
 describe("roaming roles", () => {
   /** An S6a line from a VPLMN MME to an HPLMN HSS, which each failure case below breaks in one way. */
   function roaming(): Diagram {
@@ -67,6 +99,7 @@ describe("roaming roles", () => {
       title: "Roam",
       group: "roam",
       variant: "Test",
+      axes: {},
       summary: "",
       figures: [{ doc: "TS 23.401", clause: "4.2.2", figure: "4.2.2-1", title: "", shows: ["if/S6a"] }],
       width: 400,

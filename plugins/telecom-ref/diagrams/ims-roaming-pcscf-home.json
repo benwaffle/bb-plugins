@@ -2,7 +2,7 @@
   "id": "ims-roaming-pcscf-home",
   "title": "IMS",
   "group": "ims",
-  "variant": "Roaming, P-CSCF in HPLMN",
+  "axes": { "Roaming": "P-CSCF in HPLMN" },
   "summary": "IMS local breakout with the P-CSCF in the home network: the UE's IP connectivity breaks out in the visited network, so Gm crosses from the visited UE to the home P-CSCF. The home P-CSCF uses the H-PCRF over Rx, which in EPS reaches the V-PCRF over S9.",
   "figures": [
     {

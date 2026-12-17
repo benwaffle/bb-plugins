@@ -21,8 +21,18 @@ import { PANEL_PATH } from "./format";
 import type { Diagram, DiagramEdge, DiagramNode } from "./diagram-types";
 import type { Entity, InterfaceEntity } from "./types";
 
-/** Every diagram, in the order the picker lists them; the first of a group is its default view. */
-export const DIAGRAMS: readonly Diagram[] = [
+/** The axes the option buttons offer, in the order they are shown, with each axis's values in order. */
+const AXES: ReadonlyArray<readonly [axis: string, values: readonly string[]]> = [
+  ["Roaming", ["Non-roaming", "Home routed", "Local breakout", "P-CSCF in VPLMN", "P-CSCF in HPLMN"]],
+  ["Access", ["3GPP", "3GPP + non-3GPP"]],
+  ["Gateways", ["Combined", "CUPS split"]],
+  ["View", ["Service-based", "Reference points"]],
+];
+
+type DiagramFile = Omit<Diagram, "variant">;
+
+/** Every diagram file, in the order the picker lists them; the first of a group is its default view. */
+const FILES: readonly DiagramFile[] = [
   epcCups,
   epc,
   fivegcSba,
@@ -41,15 +51,40 @@ export const DIAGRAMS: readonly Diagram[] = [
   fivegcRoamingLbo,
   fivegcRoamingHrRp,
   fivegcRoamingLboRp,
-] as Diagram[];
+] as DiagramFile[];
+
+/** The axes that take more than one value among a family's diagrams, each with its values in display order. */
+export function axesOf(group: string): Array<{ axis: string; values: string[] }> {
+  const family = FILES.filter((file) => file.group === group);
+  return AXES.flatMap(([axis, order]) => {
+    const found = new Set(family.map((file) => file.axes[axis]).filter((value): value is string => value !== undefined));
+    const values = [...found].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    return values.length > 1 ? [{ axis, values }] : [];
+  });
+}
+
+function variantOf(file: DiagramFile): string {
+  return axesOf(file.group).map(({ axis }) => file.axes[axis]).filter(Boolean).join(", ") || "Default";
+}
+
+/** Every diagram, in the order the picker lists them; the first of a group is its default view. */
+export const DIAGRAMS: readonly Diagram[] = FILES.map((file) => ({ ...file, variant: variantOf(file) }));
+
+/**
+ * The diagram of a family that best fits the options asked for. A `changed` axis must match when any
+ * diagram can; the rest match as many as they can, so picking an option the other choices do not
+ * allow moves them to the nearest view that does.
+ */
+export function pickDiagram(group: string, want: Readonly<Record<string, string>>, changed?: string): Diagram {
+  const family = DIAGRAMS.filter((diagram) => diagram.group === group);
+  const pinned = changed ? family.filter((diagram) => diagram.axes[changed] === want[changed]) : [];
+  const pool = pinned.length > 0 ? pinned : family;
+  const score = (diagram: Diagram) => Object.entries(want).filter(([axis, value]) => diagram.axes[axis] === value).length;
+  return pool.reduce((best, diagram) => (score(diagram) > score(best) ? diagram : best), pool[0]!);
+}
 
 export function diagramById(id: string): Diagram | undefined {
   return DIAGRAMS.find((diagram) => diagram.id === id);
-}
-
-/** The diagrams of a group, for the view toggle. */
-export function groupOf(diagram: Diagram): Diagram[] {
-  return DIAGRAMS.filter((other) => other.group === diagram.group);
 }
 
 /** The first diagram of each group, for the picker. */
@@ -165,8 +200,8 @@ export function validateDiagrams(diagrams: readonly Diagram[], dataset: Dataset)
     if (ids.has(diagram.id)) issue("duplicate diagram id");
     ids.add(diagram.id);
     if (!/^[a-z0-9-]+$/.test(diagram.id)) issue("diagram ids are lowercase letters, digits, and dashes");
-    const view = `${diagram.group}/${diagram.variant}`;
-    if (views.has(view)) issue(`two diagrams are view ${view}`);
+    const view = `${diagram.group}/${JSON.stringify(Object.entries(diagram.axes ?? {}).sort())}`;
+    if (views.has(view)) issue(`two diagrams of ${diagram.group} take the same options`);
     views.add(view);
 
     const nodes = new Map<string, DiagramNode>();

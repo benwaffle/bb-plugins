@@ -1,8 +1,8 @@
 {
   "id": "epc-roaming-n3gpp-hr",
-  "title": "EPC roaming",
-  "group": "epc-roaming",
-  "variant": "Non-3GPP access, home routed",
+  "title": "EPC",
+  "group": "epc",
+  "axes": { "Roaming": "Home routed", "Access": "3GPP + non-3GPP", "Gateways": "Combined" },
   "summary": "Home-routed roaming with 3GPP and non-3GPP access: the PDN GW is home, so the visited SGW, trusted non-3GPP access, and ePDG reach it over S8, S2a, and S2b. The visited access authenticates through the 3GPP AAA Proxy, which relays to the home 3GPP AAA Server over SWd, and the vPCRF reaches the hPCRF over S9.",
   "figures": [
     {

@@ -1,8 +1,8 @@
 {
   "id": "epc",
-  "title": "EPC non-roaming",
+  "title": "EPC",
   "group": "epc",
-  "variant": "Combined gateways",
+  "axes": { "Roaming": "Non-roaming", "Access": "3GPP + non-3GPP", "Gateways": "Combined" },
   "summary": "The EPC as TS 23.401 draws it, with one Serving Gateway and one PDN Gateway (the PGW hosts the PCEF), the PCRF and charging, and untrusted non-3GPP access through the ePDG and the 3GPP AAA server from TS 23.402.",
   "figures": [
     {

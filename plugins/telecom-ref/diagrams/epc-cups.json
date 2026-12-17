@@ -1,8 +1,8 @@
 {
   "id": "epc-cups",
-  "title": "EPC non-roaming",
+  "title": "EPC",
   "group": "epc",
-  "variant": "CUPS split",
+  "axes": { "Roaming": "Non-roaming", "Access": "3GPP + non-3GPP", "Gateways": "CUPS split" },
   "summary": "The EPC with SGW, PGW, and TDF split into control (-C) and user (-U) planes over Sxa, Sxb, and Sxc, the PCC functions around the PGW-C, and untrusted non-3GPP access through the ePDG and the 3GPP AAA server.",
   "figures": [
     {

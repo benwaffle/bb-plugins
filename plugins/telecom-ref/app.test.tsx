@@ -117,7 +117,7 @@ describe("roaming roles", () => {
     expect(view.getByRole("heading", { name: /Roaming roles/ })).toBeTruthy();
     expect(view.getByText("N27 - vNRF_hNRF")).toBeTruthy();
     expect(view.getByText(/VPLMN to HPLMN · TS 23\.501 §4\.2\.4, Figure 4\.2\.4-7/)).toBeTruthy();
-    fireEvent.click(view.getByRole("link", { name: "5GC roaming · Home routed, reference points" }));
+    fireEvent.click(view.getByRole("link", { name: "5GC · Home routed, Reference points" }));
     expect(view.navigateCalls.at(-1)).toEqual({ method: "toPluginPanel", path: "ref", options: { subPath: "diagram/5gc-roaming-hr-rp/if/N27" } });
     view.unmount();
   });

@@ -1,8 +1,8 @@
 {
   "id": "5gc-rp",
-  "title": "5GC non-roaming",
+  "title": "5GC",
   "group": "5gc",
-  "variant": "Reference points",
+  "axes": { "Roaming": "Non-roaming", "View": "Reference points" },
   "summary": "The same 5G core drawn with point-to-point reference points: N1 to N4, N6, N9 on the access and user plane, and the Nn reference points that the service-based interfaces realize between pairs of NFs.",
   "figures": [
     {

@@ -1,8 +1,8 @@
 {
   "id": "5gc-sba",
-  "title": "5GC non-roaming",
+  "title": "5GC",
   "group": "5gc",
-  "variant": "Service-based",
+  "axes": { "Roaming": "Non-roaming", "View": "Service-based" },
   "summary": "The 5G core with its control-plane NFs on the service-based interface bus. Each NF exhibits one Nxxx interface; the user plane runs UE to (R)AN to UPF to DN below.",
   "figures": [
     {

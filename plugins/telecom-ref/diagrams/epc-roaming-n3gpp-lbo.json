@@ -1,8 +1,8 @@
 {
   "id": "epc-roaming-n3gpp-lbo",
-  "title": "EPC roaming",
-  "group": "epc-roaming",
-  "variant": "Non-3GPP access, local breakout",
+  "title": "EPC",
+  "group": "epc",
+  "axes": { "Roaming": "Local breakout", "Access": "3GPP + non-3GPP", "Gateways": "Combined" },
   "summary": "Local breakout with 3GPP and non-3GPP access: the PDN GW is in the visited network and authenticates with the 3GPP AAA Proxy over S6b. Only three reference points cross to the home network: S6a from the MME to the HSS, SWd from the 3GPP AAA Proxy to the 3GPP AAA Server, and S9 from the vPCRF to the hPCRF.",
   "figures": [
     {
