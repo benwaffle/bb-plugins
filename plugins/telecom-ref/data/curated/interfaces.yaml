@@ -559,26 +559,28 @@
 - id: SWa
   name: SWa
   generations: [4G]
-  endpoints: [Untrusted-N3GPP-AN, AAA-Server]
+  endpoints: [Untrusted-N3GPP-AN, AAA-Server, AAA-Proxy]
   protocol: Diameter
   apps: [16777250]
   aliases: []
   description: >-
-    The interface between an untrusted non-3GPP access network and the 3GPP AAA Server. It carries
-    access authentication and authorization for the WLAN itself.
-  spec: ["TS 23.402 §4.2", "TS 29.273"]
+    The interface between an untrusted non-3GPP access network and the 3GPP AAA Server, or the 3GPP AAA
+    Proxy in the VPLMN when the UE roams. It carries access authentication and authorization for the
+    WLAN itself.
+  spec: ["TS 23.402 §4.2", "TS 23.402 §4.4.1", "TS 29.273"]
 
 - id: STa
   name: STa
   generations: [4G]
-  endpoints: [TWAN, AAA-Server]
+  endpoints: [TWAN, AAA-Server, AAA-Proxy]
   protocol: Diameter
   apps: [16777250]
   aliases: []
   description: >-
-    The interface between trusted non-3GPP access and the 3GPP AAA Server. It carries EAP-based access
-    authentication and returns authorization data such as allowed APNs and mobility parameters.
-  spec: ["TS 23.402 §4.2", "TS 29.273"]
+    The interface between trusted non-3GPP access and the 3GPP AAA Server, or the 3GPP AAA Proxy in the
+    VPLMN when the UE roams. It carries EAP-based access authentication and returns authorization data
+    such as allowed APNs and mobility parameters.
+  spec: ["TS 23.402 §4.2", "TS 23.402 §4.4.1", "TS 29.273"]
 
 - id: SWd
   name: SWd
@@ -595,14 +597,15 @@
 - id: SWm
   name: SWm
   generations: [4G]
-  endpoints: [ePDG, AAA-Server]
+  endpoints: [ePDG, AAA-Server, AAA-Proxy]
   protocol: Diameter
   apps: [16777264]
   aliases: []
   description: >-
-    The interface between the ePDG and the 3GPP AAA Server. It carries EAP-AKA authentication of the UE
-    during tunnel setup and returns tunnel authorization data.
-  spec: ["TS 23.402 §4.2", "TS 29.273"]
+    The interface between the ePDG and the 3GPP AAA Server, or the 3GPP AAA Proxy in the VPLMN when the
+    UE roams. It carries EAP-AKA authentication of the UE during tunnel setup and returns tunnel
+    authorization data.
+  spec: ["TS 23.402 §4.2", "TS 23.402 §4.4.1", "TS 29.273"]
 
 - id: SWn
   name: SWn
@@ -641,14 +644,15 @@
 - id: S6b
   name: S6b
   generations: [4G]
-  endpoints: [PGW, AAA-Server, PGW-C]
+  endpoints: [PGW, AAA-Server, PGW-C, AAA-Proxy]
   protocol: Diameter
   apps: [16777272]
   aliases: []
   description: >-
-    The interface between the PGW and the 3GPP AAA Server. The PGW registers its identity for a PDN
-    connection and can fetch mobility parameters and authorization data.
-  spec: ["TS 23.402 §4.2", "TS 29.273", "TS 23.214 §4.2.1"]
+    The interface between the PGW and the 3GPP AAA Server, or the 3GPP AAA Proxy when a PGW in the
+    VPLMN serves a roaming UE. The PGW registers its identity for a PDN connection and can fetch
+    mobility parameters and authorization data.
+  spec: ["TS 23.402 §4.2", "TS 23.402 §4.4.1", "TS 29.273", "TS 23.214 §4.2.1"]
 
 # --- Location services ---
 
@@ -1645,11 +1649,11 @@
   generations: [5G]
   endpoints: [SEPP, SEPP]
   protocol: HTTP/2 (N32-c/N32-f)
-  aliases: []
+  aliases: [N32-c, N32-f]
   description: >-
     The reference point between SEPPs of two PLMNs. N32-c negotiates security capabilities and N32-f
     forwards protected service-based messages between the networks.
-  spec: ["TS 23.501 §4.2.7", "TS 29.573"]
+  spec: ["TS 23.501 §4.2.7", "TS 29.573 §4.2.1"]
 
 - id: N33
   name: N33
@@ -2724,13 +2728,13 @@
 - id: N38
   name: N38
   generations: [5G]
-  endpoints: [I-SMF, I-SMF]
+  endpoints: [I-SMF, I-SMF, SMF, SMF]
   protocol: HTTP/2 (SBI)
   aliases: []
   description: >-
     The reference point between I-SMFs and between V-SMFs, in the same or different PLMNs. It transfers
     the SM context and forwarding tunnel information when the I-SMF or V-SMF of a PDU session changes.
-  spec: ["TS 23.501 §4.2.7", "TS 29.502"]
+  spec: ["TS 23.501 §4.2.7", "TS 23.501 §4.2.4", "TS 29.502"]
 
 - id: N41
   name: N41

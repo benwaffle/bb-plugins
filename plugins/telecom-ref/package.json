@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-telecom-ref",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "A searchable 3GPP Rel-18 telecom reference: Diameter applications, commands, and AVPs, GTP messages, IEs, causes, and extension headers, EPC, CUPS, IMS, and 5GC interfaces, network functions, SBI services, and protocols, with cross-links and spec references.",

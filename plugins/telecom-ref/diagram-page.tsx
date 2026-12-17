@@ -207,7 +207,7 @@ export function DiagramPage({ dataset, id, focus }: { dataset: Dataset; id: stri
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="text-lg font-semibold tracking-tight text-foreground">{diagram.title}</h1>
           {views.length > 1 ? (
-            <div role="group" aria-label="View" className="flex items-center rounded-md bg-foreground/[0.05] p-0.5">
+            <div role="group" aria-label="View" className="flex flex-wrap items-center rounded-md bg-foreground/[0.05] p-0.5">
               {views.map((view) => (
                 <button
                   key={view.id}

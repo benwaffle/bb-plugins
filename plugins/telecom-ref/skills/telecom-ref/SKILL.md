@@ -118,17 +118,31 @@ figures it cites:
 | `epc-cups` / `epc` | EPC non-roaming, CUPS split or combined gateways, with PCC and untrusted non-3GPP access | TS 23.401 Fig 4.2.1-1, TS 23.214 Fig 4.2.1-1, TS 23.402 Fig 4.2.2-1 |
 | `5gc-sba` / `5gc-rp` | 5GC non-roaming, service-based or reference points | TS 23.501 Fig 4.2.3-1, 4.2.3-2 |
 | `interworking` | EPC and 5GC interworking (HSS + UDM, SMF + PGW-C, UPF + PGW-U, N26) | TS 23.501 Fig 4.3.1-1 |
+| `interworking-roaming-hr` / `interworking-roaming-lbo` | Interworking for a roaming UE, home routed (S8-C, S8-U, N16, N9) or local breakout | TS 23.501 Fig 4.3.2-2, 4.3.2-1 |
 | `ims` | IMS, and how the P-CSCF reaches the PCRF (Rx) or PCF (N5) | TS 23.228 Fig 4.0 |
+| `ims-roaming-pcscf-visited` / `ims-roaming-pcscf-home` | IMS local breakout with the P-CSCF in the VPLMN (Ici, Izi, S9) or the HPLMN (Gm, S9) | TS 23.228 Fig M.1.1.1, M.2.1.1-1 |
 | `epc-roaming-hr` / `epc-roaming-lbo` | EPC roaming, home routed (S8) or local breakout (S9) | TS 23.401 Fig 4.2.2-1, 4.2.2-2 |
-| `5gc-roaming-hr` / `5gc-roaming-lbo` | 5GC roaming with vSEPP and hSEPP over N32 | TS 23.501 Fig 4.2.4-3, 4.2.4-1 |
+| `epc-roaming-n3gpp-hr` / `epc-roaming-n3gpp-lbo` | EPC roaming with non-3GPP access (S2a, S2b, SWd through the 3GPP AAA Proxy) | TS 23.402 Fig 4.2.3-1, 4.2.3-4 |
+| `5gc-roaming-hr` / `5gc-roaming-lbo` | 5GC roaming, service-based, with vSEPP and hSEPP over N32-c and N32-f | TS 23.501 Fig 4.2.4-3, 4.2.4-1 |
+| `5gc-roaming-hr-rp` / `5gc-roaming-lbo-rp` | 5GC roaming as reference points (N8, N10, N12, N16, N24, N27, N31, N58, N9) | TS 23.501 Fig 4.2.4-6, 4.2.4-4, 4.2.4-7 |
 
 `diagram show <id>` prints a diagram as an adjacency list: each box with
 its network function ids, then each interface line as `label (interface
 id, protocol, plane): end — end`, then the interfaces the cited figures
 show that the diagram leaves out, with the reason. Use it to answer "what
 connects to what" for a whole architecture; use `show` or the lookup tool
-for one interface. When a lookup names one entry exactly, its result ends
-with `Diagrams:` and the diagrams that draw it.
+for one interface. When a lookup or `show` names one entry exactly, its
+result ends with `Diagrams:` and the diagrams that draw it.
+
+In the roaming diagrams every line between the VPLMN and the HPLMN is
+labelled with its reference point and the role at each end, `v` for the
+visited and `h` for the home network: `N27 - vNRF_hNRF`, `S8-C - vSGW_hPGW-C`.
+`diagram show` lists them under `Roaming roles`, each with the figure or
+clause it comes from, and an interface's lookup or `show` lists the roles
+it is drawn with under `Roaming roles (v: VPLMN, h: HPLMN)`, for example
+`- N27 - vNRF_hNRF, VPLMN to HPLMN (TS 23.501 §4.2.4, Figure 4.2.4-7):
+5gc-roaming-hr-rp, 5gc-roaming-lbo-rp`. `show --json` gives them as
+`roaming: [{ label, roles, interPlmn, sources, diagrams }]`.
 
 In bb the diagrams page is at `/plugins/telecom-ref/ref/diagram/<id>`, and
 `/plugins/telecom-ref/ref/diagram/<id>/<entity id>` opens it with that

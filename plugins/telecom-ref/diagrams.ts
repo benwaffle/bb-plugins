@@ -6,8 +6,16 @@ import fivegcRp from "./diagrams/5gc-rp.json";
 import fivegcSba from "./diagrams/5gc-sba.json";
 import fivegcRoamingHr from "./diagrams/5gc-roaming-hr.json";
 import fivegcRoamingLbo from "./diagrams/5gc-roaming-lbo.json";
+import fivegcRoamingHrRp from "./diagrams/5gc-roaming-hr-rp.json";
+import fivegcRoamingLboRp from "./diagrams/5gc-roaming-lbo-rp.json";
+import epcRoamingN3gppHr from "./diagrams/epc-roaming-n3gpp-hr.json";
+import epcRoamingN3gppLbo from "./diagrams/epc-roaming-n3gpp-lbo.json";
 import ims from "./diagrams/ims.json";
+import imsRoamingHome from "./diagrams/ims-roaming-pcscf-home.json";
+import imsRoamingVisited from "./diagrams/ims-roaming-pcscf-visited.json";
 import interworking from "./diagrams/interworking.json";
+import interworkingRoamingHr from "./diagrams/interworking-roaming-hr.json";
+import interworkingRoamingLbo from "./diagrams/interworking-roaming-lbo.json";
 import { entityShortName, type Dataset } from "./dataset";
 import { PANEL_PATH } from "./format";
 import type { Diagram, DiagramEdge, DiagramNode } from "./diagram-types";
@@ -20,11 +28,19 @@ export const DIAGRAMS: readonly Diagram[] = [
   fivegcSba,
   fivegcRp,
   interworking,
+  interworkingRoamingHr,
+  interworkingRoamingLbo,
   ims,
+  imsRoamingVisited,
+  imsRoamingHome,
   epcRoamingHr,
   epcRoamingLbo,
+  epcRoamingN3gppHr,
+  epcRoamingN3gppLbo,
   fivegcRoamingHr,
   fivegcRoamingLbo,
+  fivegcRoamingHrRp,
+  fivegcRoamingLboRp,
 ] as Diagram[];
 
 export function diagramById(id: string): Diagram | undefined {
@@ -72,10 +88,17 @@ export function nodeTitle(node: DiagramNode, dataset: Dataset): string {
   return node.nfs.map((_, row) => nodeLabel(node, row, dataset)).join(" + ");
 }
 
-export function edgeLabel(edge: DiagramEdge, dataset: Dataset): string {
+/** The interface's name as the line prints it, before any roaming roles: "S5-C", "N27". */
+function baseLabel(edge: DiagramEdge, dataset: Dataset): string {
   if (edge.label) return edge.label;
   const entity = dataset.byId.get(edge.if);
   return entity ? entity.name : edge.if;
+}
+
+/** The label a line prints: "S11", or with roaming roles "N27 - vNRF_hNRF". */
+export function edgeLabel(edge: DiagramEdge, dataset: Dataset): string {
+  const base = baseLabel(edge, dataset);
+  return edge.roles ? `${base} - ${edge.roles.join("_")}` : base;
 }
 
 /** Where an edge ends: a node's title, or "SBI" for a bus. */
@@ -91,6 +114,34 @@ export interface DiagramIssue {
 
 function asInterface(entity: Entity | undefined): InterfaceEntity | null {
   return entity?.kind === "if" ? entity : null;
+}
+
+/** The PLMN a node's centre lies in, by the diagram's VPLMN and HPLMN regions: "v", "h", or null. */
+function plmnOf(diagram: Diagram, node: DiagramNode): "v" | "h" | null {
+  for (const region of diagram.regions ?? []) {
+    const plmn = region.label === "VPLMN" ? "v" : region.label === "HPLMN" ? "h" : null;
+    const inside = node.x >= region.x && node.x <= region.x + region.w && node.y >= region.y && node.y <= region.y + region.h;
+    if (plmn && inside) return plmn;
+  }
+  return null;
+}
+
+const compact = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Whether a role's function ("SMF" of "vSMF") names one of the node's network functions, by id, name, alias, or box label. */
+function roleNamesNode(node: DiagramNode, role: string, dataset: Dataset): boolean {
+  const wanted = compact(role.slice(1));
+  return node.nfs.some((nf, row) => {
+    const entity = dataset.byId.get(nf);
+    const names = [nf.slice(3), nodeLabel(node, row, dataset), ...(entity?.kind === "nf" ? [entity.name, ...entity.aliases] : [])];
+    return names.some((name) => compact(name.replace(/^[VvHh]-/, "").replace(/^[vh](?=[A-Z])/, "")) === wanted);
+  });
+}
+
+/** The figures and clauses an edge rests on: each cited figure that shows its interface, then its own source. */
+function edgeSources(diagram: Diagram, edge: DiagramEdge): string[] {
+  const figures = diagram.figures.filter((figure) => figure.shows.includes(edge.if)).map((figure) => `${figure.doc} §${figure.clause}, Figure ${figure.figure}`);
+  return edge.source ? [...figures, edge.source] : figures;
 }
 
 /** Whether `a` and `b` can be the two ends of `item`: both are endpoints, and a self-link has the NF twice. */
@@ -161,6 +212,7 @@ export function validateDiagrams(diagrams: readonly Diagram[], dataset: Dataset)
         if (!from.nfs.some((nf) => item.endpoints.includes(nf))) {
           issue(`${where}: ${from.nfs.join("+")} does not exhibit ${item.name} (exhibited by ${item.endpoints.join(", ")})`);
         }
+        if (edge.roles) issue(`${where}: a bus attachment has no roaming roles`);
         continue;
       }
       const to = nodes.get(edge.to);
@@ -173,6 +225,19 @@ export function validateDiagrams(diagrams: readonly Diagram[], dataset: Dataset)
       const match = from.nfs.some((a) => to.nfs.some((b) => endsMatch(item, a, b)));
       if (!match) {
         issue(`${where}: ${from.nfs.join("+")} to ${to.nfs.join("+")} does not match the endpoints of ${item.name} (${item.endpoints.join(", ")})`);
+      }
+      const plmns = [plmnOf(diagram, from), plmnOf(diagram, to)];
+      if (edge.roles) {
+        edge.roles.forEach((role, end) => {
+          const node = end === 0 ? from : to;
+          const plmn = role[0];
+          if (plmn !== "v" && plmn !== "h") issue(`${where}: role ${role} starts with neither v nor h`);
+          else if (plmns[end] !== plmn) issue(`${where}: role ${role}, but node ${node.id} is not in the ${plmn === "v" ? "VPLMN" : "HPLMN"} region`);
+          if (!roleNamesNode(node, role, dataset)) issue(`${where}: role ${role} names none of ${node.nfs.join("+")}`);
+        });
+        if (edgeSources(diagram, edge).length === 0) issue(`${where}: no cited figure shows ${edge.if}, so the edge needs a source`);
+      } else if (plmns[0] && plmns[1] && plmns[0] !== plmns[1]) {
+        issue(`${where} crosses between the VPLMN and the HPLMN without roles`);
       }
     }
 
@@ -206,6 +271,11 @@ export function diagramText(diagram: Diagram, dataset: Dataset, pluginId: string
     const to = edge.loop ? `${endTitle(diagram, edge.from, dataset)} (another instance)` : endTitle(diagram, edge.to, dataset);
     lines.push(`- ${edgeLabel(edge, dataset)} (${facts}): ${endTitle(diagram, edge.from, dataset)} — ${to}`);
   }
+  const roaming = diagram.edges.filter((edge) => edge.roles);
+  if (roaming.length > 0) {
+    lines.push("", "Roaming roles (v: VPLMN, h: HPLMN):");
+    for (const edge of roaming) lines.push(`- ${edgeLabel(edge, dataset)}: ${edgeSources(diagram, edge).join("; ")}`);
+  }
   const omitted = Object.entries(diagram.omitted ?? {});
   if (omitted.length > 0) {
     lines.push("", "Shown in the cited figures but not drawn:");
@@ -213,5 +283,54 @@ export function diagramText(diagram: Diagram, dataset: Dataset, pluginId: string
   }
   for (const note of diagram.notes ?? []) lines.push("", `Note: ${note}`);
   lines.push("", `Page: ${diagramPath(pluginId, diagram.id)}`);
+  return lines.join("\n");
+}
+
+/** One roaming label an interface is drawn with, across every diagram that draws it so. */
+export interface RoamingRole {
+  /** The line's label: "N27 - vNRF_hNRF". */
+  label: string;
+  roles: [from: string, to: string];
+  /** Whether the line runs between the VPLMN and the HPLMN, not within one PLMN as N38 between V-SMFs does. */
+  interPlmn: boolean;
+  /** The figures and clauses it rests on: "TS 23.501 §4.2.4, Figure 4.2.4-7". */
+  sources: string[];
+  /** The ids of the diagrams that draw it. */
+  diagrams: string[];
+}
+
+/** The roaming roles an interface is drawn with, one entry per label, in diagram order. */
+export function roamingRoles(id: string, dataset: Dataset): RoamingRole[] {
+  const byLabel = new Map<string, RoamingRole>();
+  for (const diagram of DIAGRAMS) {
+    for (const edge of diagram.edges) {
+      if (edge.if !== id || !edge.roles) continue;
+      const label = edgeLabel(edge, dataset);
+      const entry = byLabel.get(label) ?? { label, roles: edge.roles, interPlmn: edge.roles[0][0] !== edge.roles[1][0], sources: [], diagrams: [] };
+      byLabel.set(label, entry);
+      for (const source of edgeSources(diagram, edge)) if (!entry.sources.includes(source)) entry.sources.push(source);
+      if (!entry.diagrams.includes(diagram.id)) entry.diagrams.push(diagram.id);
+    }
+  }
+  return [...byLabel.values()];
+}
+
+/**
+ * What the diagrams say about an entry, for the lookup tool and the CLI: the diagrams that draw it,
+ * then, for an interface, each roaming label it is drawn with and the clauses behind it. Null when no
+ * diagram draws it.
+ */
+export function diagramRefsText(id: string, dataset: Dataset, pluginId: string): string | null {
+  const drawn = diagramsShowing(id);
+  if (drawn.length === 0) return null;
+  const lines = [`Diagrams: ${drawn.map((diagram) => `${diagram.id} (${diagramPath(pluginId, diagram.id, id)})`).join(", ")}`];
+  const roles = roamingRoles(id, dataset);
+  if (roles.length > 0) {
+    lines.push("Roaming roles (v: VPLMN, h: HPLMN):");
+    for (const role of roles) {
+      const span = role.interPlmn ? "VPLMN to HPLMN" : `within the ${role.roles[0].startsWith("v") ? "VPLMN" : "HPLMN"}`;
+      lines.push(`- ${role.label}, ${span} (${role.sources.join("; ")}): ${role.diagrams.join(", ")}`);
+    }
+  }
   return lines.join("\n");
 }

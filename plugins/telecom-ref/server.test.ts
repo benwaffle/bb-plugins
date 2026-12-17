@@ -125,4 +125,29 @@ describe("bb telecom-ref", () => {
     const output = text(await harness.behavior.callAgentTool(TOOL_NAME, { query: "N26" }));
     expect(output).toContain("Diagrams: interworking (/plugins/telecom-ref/ref/diagram/interworking/if/N26)");
   });
+
+  it("lookup and show print the same roaming roles", async () => {
+    const harness = await host();
+    const role = "- N27 - vNRF_hNRF, VPLMN to HPLMN (TS 23.501 §4.2.4, Figure 4.2.4-7): 5gc-roaming-hr-rp, 5gc-roaming-lbo-rp";
+    const tool = text(await harness.behavior.callAgentTool(TOOL_NAME, { query: "N27" }));
+    expect(tool).toContain(role);
+    const show = await harness.behavior.runCli(["show", "if/N27"]);
+    expect(show.stdout).toContain(role);
+    expect(show.stdout).toContain("Diagrams: 5gc-roaming-hr-rp");
+  });
+
+  it("show --json adds an interface's roaming roles", async () => {
+    const harness = await host();
+    const result = await harness.behavior.runCli(["show", "if/SWd", "--json"]);
+    const parsed = JSON.parse(result.stdout ?? "{}") as { id: string; endpoints: string[]; roaming: Array<{ label: string; interPlmn: boolean }> };
+    expect(parsed.id).toBe("if/SWd");
+    expect(parsed.roaming).toMatchObject([{ label: "SWd - vAAA-Proxy_hAAA-Server", interPlmn: true }]);
+  });
+
+  it("finds N32 by its N32-c and N32-f parts", async () => {
+    const harness = await host();
+    const output = text(await harness.behavior.callAgentTool(TOOL_NAME, { query: "N32-f" }));
+    expect(output).toMatch(/^## IF N32/);
+    expect(output).toContain("N32-f - vSEPP_hSEPP");
+  });
 });

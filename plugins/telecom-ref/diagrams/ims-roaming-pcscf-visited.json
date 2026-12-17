@@ -1,0 +1,48 @@
+{
+  "id": "ims-roaming-pcscf-visited",
+  "title": "IMS",
+  "group": "ims",
+  "variant": "Roaming, P-CSCF in VPLMN",
+  "summary": "IMS local breakout with the P-CSCF in the visited network: the UE registers through the visited P-CSCF, whose signalling reaches the home S-CSCF through the visited and home IBCFs (Ici), with media through their TrGWs (Izi). The V-PCRF or vPCF serves the P-CSCF over Rx or N5, and in EPS reaches the H-PCRF over S9.",
+  "figures": [
+    {
+      "doc": "TS 23.228",
+      "clause": "M.1.1.1",
+      "figure": "M.1.1.1",
+      "title": "EPS/5GS architecture for IMS Local Breakout with PCSCF located in visited network",
+      "shows": ["if/Gm", "if/Rx", "if/N5", "if/S9", "if/Ix", "if/Mx"]
+    }
+  ],
+  "notes": [
+    "For 5GS there is no roaming interface between the vPCF and the hPCF in this release (§M.1.1.0); S9 applies to EPS.",
+    "The figure draws the EPS/5GS access, the media path, the MRFP, and the rest of the IMS core without labelled reference points; they are left out."
+  ],
+  "width": 1060,
+  "height": 400,
+  "regions": [
+    { "label": "VPLMN", "x": 10, "y": 10, "w": 530, "h": 380, "labelAt": "bottom-left" },
+    { "label": "HPLMN", "x": 560, "y": 10, "w": 490, "h": 380, "labelAt": "bottom-right" }
+  ],
+  "nodes": [
+    { "id": "ue", "nfs": ["nf/UE"], "x": 60, "y": 300, "w": 64 },
+    { "id": "pcscf", "nfs": ["nf/P-CSCF"], "x": 260, "y": 90 },
+    { "id": "vpcrf", "nfs": ["nf/PCRF", "nf/PCF"], "labels": ["V-PCRF", "vPCF"], "x": 260, "y": 220 },
+    { "id": "vibcf", "nfs": ["nf/IBCF"], "x": 420, "y": 90 },
+    { "id": "vtrgw", "nfs": ["nf/TrGW"], "x": 420, "y": 300 },
+    { "id": "hibcf", "nfs": ["nf/IBCF"], "x": 700, "y": 90 },
+    { "id": "htrgw", "nfs": ["nf/TrGW"], "x": 700, "y": 300 },
+    { "id": "scscf", "nfs": ["nf/S-CSCF"], "x": 900, "y": 90 },
+    { "id": "hpcrf", "nfs": ["nf/PCRF"], "labels": ["H-PCRF"], "x": 900, "y": 210 }
+  ],
+  "edges": [
+    { "if": "if/Gm", "from": "ue", "to": "pcscf", "via": [[60, 90]], "at": 0.5 },
+    { "if": "if/Rx", "from": "pcscf", "to": "vpcrf", "via": [[240, 150]] },
+    { "if": "if/N5", "from": "pcscf", "to": "vpcrf", "via": [[280, 150]] },
+    { "if": "if/S9", "from": "vpcrf", "to": "hpcrf", "at": 0.45, "roles": ["vPCRF", "hPCRF"] },
+    { "if": "if/Ici", "from": "vibcf", "to": "hibcf", "roles": ["vIBCF", "hIBCF"], "source": "TS 23.228 §M.1.1.1" },
+    { "if": "if/Izi", "from": "vtrgw", "to": "htrgw", "plane": "user", "roles": ["vTrGW", "hTrGW"], "source": "TS 23.228 §M.1.1.1" },
+    { "if": "if/Ix", "from": "vibcf", "to": "vtrgw", "at": 0.3 },
+    { "if": "if/Ix", "from": "hibcf", "to": "htrgw", "at": 0.3 },
+    { "if": "if/Mx", "from": "hibcf", "to": "scscf" }
+  ]
+}

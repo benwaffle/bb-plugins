@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bundledDataset } from "./dataset";
 import { lintLayout } from "./diagram-layout";
 import type { Diagram } from "./diagram-types";
-import { DIAGRAMS, diagramsShowing, diagramText, edgeLabel, nodeLabel, validateDiagrams } from "./diagrams";
+import { DIAGRAMS, diagramRefsText, diagramsShowing, diagramText, edgeLabel, nodeLabel, roamingRoles, validateDiagrams } from "./diagrams";
 
 const dataset = bundledDataset();
 
@@ -45,8 +45,8 @@ describe("bundled diagrams", () => {
   });
 
   it("finds the diagrams that draw an entity", () => {
-    expect(diagramsShowing("if/N26").map((diagram) => diagram.id)).toEqual(["interworking"]);
-    expect(diagramsShowing("nf/PGW-C").map((diagram) => diagram.id)).toEqual(["epc-cups", "interworking"]);
+    expect(diagramsShowing("if/N26").map((diagram) => diagram.id)).toEqual(["interworking", "interworking-roaming-hr", "interworking-roaming-lbo"]);
+    expect(diagramsShowing("nf/PGW-C").map((diagram) => diagram.id)).toEqual(["epc-cups", "interworking", "interworking-roaming-hr", "interworking-roaming-lbo"]);
   });
 
   it("prints a diagram as an adjacency list", () => {
@@ -56,6 +56,98 @@ describe("bundled diagrams", () => {
     expect(text).toContain("- N26 (if/N26, GTPv2-C, control plane): MME — AMF");
     expect(text).toContain("- S5-U (if/S5, GTPv2-C / GTP-U, user plane): SGW — UPF + PGW-U");
     expect(text).toContain("Page: /plugins/telecom-ref/ref/diagram/interworking");
+  });
+});
+
+describe("roaming roles", () => {
+  /** An S6a line from a VPLMN MME to an HPLMN HSS, which each failure case below breaks in one way. */
+  function roaming(): Diagram {
+    return {
+      id: "roam",
+      title: "Roam",
+      group: "roam",
+      variant: "Test",
+      summary: "",
+      figures: [{ doc: "TS 23.401", clause: "4.2.2", figure: "4.2.2-1", title: "", shows: ["if/S6a"] }],
+      width: 400,
+      height: 200,
+      regions: [
+        { label: "VPLMN", x: 0, y: 0, w: 190, h: 200 },
+        { label: "HPLMN", x: 210, y: 0, w: 190, h: 200 },
+      ],
+      nodes: [
+        { id: "mme", nfs: ["nf/MME"], x: 80, y: 100 },
+        { id: "hss", nfs: ["nf/HSS"], x: 320, y: 100 },
+      ],
+      edges: [{ if: "if/S6a", from: "mme", to: "hss", roles: ["vMME", "hHSS"] }],
+    };
+  }
+
+  it("labels a roaming line with its reference point and roles", () => {
+    expect(messages(roaming())).toEqual([]);
+    expect(edgeLabel(roaming().edges[0]!, dataset)).toBe("S6a - vMME_hHSS");
+  });
+
+  it("flags a line between the PLMNs without roles", () => {
+    const diagram = roaming();
+    delete diagram.edges[0]!.roles;
+    expect(messages(diagram)).toContainEqual("edge if/S6a mme→hss crosses between the VPLMN and the HPLMN without roles");
+  });
+
+  it("flags a role in the wrong PLMN", () => {
+    const diagram = roaming();
+    diagram.edges[0]!.roles = ["hMME", "hHSS"];
+    expect(messages(diagram)).toContainEqual("edge if/S6a mme→hss: role hMME, but node mme is not in the HPLMN region");
+  });
+
+  it("flags a role that names another network function", () => {
+    const diagram = roaming();
+    diagram.edges[0]!.roles = ["vSGSN", "hHSS"];
+    expect(messages(diagram)).toContainEqual("edge if/S6a mme→hss: role vSGSN names none of nf/MME");
+  });
+
+  it("needs a source for a roaming line no cited figure shows", () => {
+    const diagram = roaming();
+    diagram.figures = [];
+    expect(messages(diagram)).toContainEqual("edge if/S6a mme→hss: no cited figure shows if/S6a, so the edge needs a source");
+    diagram.edges[0]!.source = "TS 23.401 §4.2.3";
+    expect(messages(diagram)).toEqual([]);
+  });
+
+  it("covers the inter-PLMN reference points of TS 23.501 §4.2.4", () => {
+    const labels = (id: string) => roamingRoles(id, dataset).map((role) => role.label);
+    expect(labels("if/N27")).toEqual(["N27 - vNRF_hNRF"]);
+    expect(labels("if/N16")).toEqual(["N16 - vSMF_hSMF"]);
+    expect(labels("if/N12")).toEqual(["N12 - vAMF_hAUSF"]);
+    expect(labels("if/N8")).toEqual(["N8 - vAMF_hUDM"]);
+    expect(labels("if/N10")).toEqual(["N10 - vSMF_hUDM"]);
+    expect(labels("if/N24")).toEqual(["N24 - vPCF_hPCF"]);
+    expect(labels("if/N31")).toEqual(["N31 - vNSSF_hNSSF"]);
+    expect(labels("if/N58")).toEqual(["N58 - vAMF_hNSSAAF"]);
+    expect(labels("if/N9")).toEqual(["N9 - vUPF_hUPF"]);
+    expect(labels("if/N32")).toEqual(["N32-c - vSEPP_hSEPP", "N32-f - vSEPP_hSEPP"]);
+    expect(labels("if/S8")).toEqual(["S8-C - vSGW_hPGW-C", "S8-U - vSGW_hPGW-U", "S8 - vSGW_hPGW"]);
+    expect(labels("if/SWd")).toEqual(["SWd - vAAA-Proxy_hAAA-Server"]);
+    expect(roamingRoles("if/N38", dataset)).toMatchObject([{ label: "N38 - vSMF_vSMF", interPlmn: false }]);
+  });
+
+  it("cites the figure behind each roaming role", () => {
+    const [n27] = roamingRoles("if/N27", dataset);
+    expect(n27?.sources).toEqual(["TS 23.501 §4.2.4, Figure 4.2.4-7"]);
+    expect(n27?.diagrams).toEqual(["5gc-roaming-hr-rp", "5gc-roaming-lbo-rp"]);
+    expect(roamingRoles("if/N32", dataset)[0]?.sources).toEqual(["TS 23.501 §4.2.4, Figure 4.2.4-3", "TS 29.573 §4.2.1", "TS 23.501 §4.2.4, Figure 4.2.4-1"]);
+  });
+
+  it("prints roles in the diagram text and the entry's diagram references alike", () => {
+    const text = diagramText(DIAGRAMS.find((diagram) => diagram.id === "5gc-roaming-hr-rp")!, dataset, "telecom-ref");
+    expect(text).toContain("- N27 - vNRF_hNRF (if/N27, HTTP/2 (SBI), control plane): vNRF — hNRF");
+    expect(text).toContain("Roaming roles (v: VPLMN, h: HPLMN):\n");
+    expect(text).toContain("- N16 - vSMF_hSMF: TS 23.501 §4.2.4, Figure 4.2.4-6");
+    expect(diagramRefsText("if/N27", dataset, "telecom-ref")).toContain(
+      "- N27 - vNRF_hNRF, VPLMN to HPLMN (TS 23.501 §4.2.4, Figure 4.2.4-7): 5gc-roaming-hr-rp, 5gc-roaming-lbo-rp",
+    );
+    expect(diagramRefsText("if/N38", dataset, "telecom-ref")).toContain("- N38 - vSMF_vSMF, within the VPLMN");
+    expect(diagramRefsText("if/NoSuch", dataset, "telecom-ref")).toBeNull();
   });
 });
 

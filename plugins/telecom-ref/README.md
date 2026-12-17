@@ -41,8 +41,12 @@ bb plugin install path:. --plugin telecom-ref
 - **Architecture diagrams** (the button on the search page, the sidebar, or
   the palette) draws the EPC (CUPS split or combined gateways, with PCC and
   untrusted non-3GPP access), the 5GC in service-based and reference point
-  form, EPC/5GC interworking, the IMS, and EPC and 5GC roaming, each laid
-  out after the 3GPP figure it cites. Every box and interface line is a
+  form, EPC/5GC interworking, the IMS, and roaming for each of them (EPC
+  with 3GPP and non-3GPP access, 5GC service-based and as reference points,
+  interworking, and IMS with the P-CSCF visited or home), each laid out
+  after the 3GPP figure it cites. A line that crosses between the visited
+  and home networks is labelled with its reference point and the role at
+  each end, as `N27 - vNRF_hNRF`. Every box and interface line is a
   button: hovering or focusing one lights it and what it connects to, and
   picking one shows its entry beside the diagram. Ctrl or Cmd with the wheel
   zooms, a drag pans, and + - 0 work from the keyboard. Each entry's page
