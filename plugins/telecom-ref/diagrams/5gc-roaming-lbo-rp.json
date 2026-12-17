@@ -1,0 +1,73 @@
+{
+  "id": "5gc-roaming-lbo-rp",
+  "title": "5GC roaming",
+  "group": "5gc-roaming",
+  "variant": "Local breakout, reference points",
+  "summary": "Local breakout roaming as point-to-point reference points, each line that crosses between the PLMNs labelled with the roles at its ends: the visited AMF reaches the home UDM, AUSF, and NSSAAF (N8, N12, N58), the visited SMF the home UDM (N10), the vPCF the hPCF (N24), and the vNRF the hNRF (N27). The session, its UPF, and the data network stay in the VPLMN.",
+  "figures": [
+    {
+      "doc": "TS 23.501",
+      "clause": "4.2.4",
+      "figure": "4.2.4-4",
+      "title": "Roaming 5G System architecture - local breakout scenario in reference point representation",
+      "shows": ["if/N1", "if/N2", "if/N3", "if/N4", "if/N5", "if/N6", "if/N7", "if/N8", "if/N9", "if/N10", "if/N11", "if/N12", "if/N13", "if/N15", "if/N22", "if/N24", "if/N58", "if/N59"]
+    },
+    {
+      "doc": "TS 23.501",
+      "clause": "4.2.4",
+      "figure": "4.2.4-7",
+      "title": "NRF Roaming architecture in reference point representation",
+      "shows": ["if/N27"]
+    }
+  ],
+  "notes": [
+    "The figures leave out the SEPPs (NOTE 8): in deployment every line between the PLMNs runs through the vSEPP and hSEPP over N32, as the service-based view shows.",
+    "Figure 4.2.4-7 draws the NRF pair on its own; it is added here beside the user plane.",
+    "UE to (R)AN is unlabelled in the figure; it is drawn here as NR-Uu."
+  ],
+  "width": 1300,
+  "height": 680,
+  "regions": [
+    { "label": "VPLMN", "x": 10, "y": 10, "w": 720, "h": 660, "labelAt": "bottom-left" },
+    { "label": "HPLMN", "x": 750, "y": 10, "w": 540, "h": 660, "labelAt": "bottom-right" }
+  ],
+  "nodes": [
+    { "id": "amf", "nfs": ["nf/AMF"], "x": 220, "y": 140 },
+    { "id": "ran", "nfs": ["nf/gNB"], "labels": ["(R)AN"], "x": 90, "y": 520 },
+    { "id": "ue", "nfs": ["nf/UE"], "x": 90, "y": 610, "w": 64 },
+    { "id": "nssf", "nfs": ["nf/NSSF"], "x": 400, "y": 230 },
+    { "id": "af", "nfs": ["nf/AF"], "x": 520, "y": 230 },
+    { "id": "vpcf", "nfs": ["nf/PCF"], "labels": ["vPCF"], "x": 520, "y": 320 },
+    { "id": "smf", "nfs": ["nf/SMF"], "x": 520, "y": 410 },
+    { "id": "upf", "nfs": ["nf/UPF"], "x": 520, "y": 520 },
+    { "id": "dn", "nfs": ["nf/DN"], "x": 660, "y": 520, "w": 90, "shape": "network" },
+    { "id": "vnrf", "nfs": ["nf/NRF"], "labels": ["vNRF"], "x": 520, "y": 610 },
+    { "id": "hpcf", "nfs": ["nf/PCF"], "labels": ["hPCF"], "x": 880, "y": 320 },
+    { "id": "hnrf", "nfs": ["nf/NRF"], "labels": ["hNRF"], "x": 880, "y": 610 },
+    { "id": "ausf", "nfs": ["nf/AUSF"], "x": 890, "y": 60 },
+    { "id": "udm", "nfs": ["nf/UDM"], "x": 1040, "y": 60 },
+    { "id": "nssaaf", "nfs": ["nf/NSSAAF"], "x": 1210, "y": 60, "w": 104 }
+  ],
+  "edges": [
+    { "if": "if/N1", "from": "ue", "to": "amf", "via": [[30, 610], [30, 128]], "at": 0.45 },
+    { "if": "if/N2", "from": "ran", "to": "amf", "via": [[90, 150]], "at": 0.45 },
+    { "if": "if/NR-Uu", "from": "ue", "to": "ran", "plane": "user" },
+    { "if": "if/N58", "from": "amf", "to": "nssaaf", "via": [[220, 20], [1210, 20]], "at": 0.62, "roles": ["vAMF", "hNSSAAF"] },
+    { "if": "if/N12", "from": "amf", "to": "ausf", "via": [[890, 128]], "at": 0.6, "roles": ["vAMF", "hAUSF"] },
+    { "if": "if/N8", "from": "amf", "to": "udm", "via": [[1010, 152]], "at": 0.6, "roles": ["vAMF", "hUDM"] },
+    { "if": "if/N13", "from": "ausf", "to": "udm" },
+    { "if": "if/N59", "from": "udm", "to": "nssaaf" },
+    { "if": "if/N22", "from": "amf", "to": "nssf", "via": [[240, 230]], "at": 0.6 },
+    { "if": "if/N15", "from": "amf", "to": "vpcf", "via": [[220, 320]], "at": 0.62 },
+    { "if": "if/N11", "from": "amf", "to": "smf", "via": [[200, 410]], "at": 0.62 },
+    { "if": "if/N5", "from": "vpcf", "to": "af" },
+    { "if": "if/N7", "from": "smf", "to": "vpcf" },
+    { "if": "if/N24", "from": "vpcf", "to": "hpcf", "roles": ["vPCF", "hPCF"] },
+    { "if": "if/N10", "from": "smf", "to": "udm", "via": [[1060, 410]], "at": 0.3, "roles": ["vSMF", "hUDM"] },
+    { "if": "if/N3", "from": "ran", "to": "upf", "plane": "user" },
+    { "if": "if/N4", "from": "smf", "to": "upf" },
+    { "if": "if/N6", "from": "upf", "to": "dn", "plane": "user" },
+    { "if": "if/N9", "from": "upf", "to": "upf", "loop": "bottom", "plane": "user" },
+    { "if": "if/N27", "from": "vnrf", "to": "hnrf", "roles": ["vNRF", "hNRF"] }
+  ]
+}

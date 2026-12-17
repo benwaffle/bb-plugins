@@ -1,7 +1,7 @@
 import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { bundledDataset, entityKind, GTP_VERSIONS, KINDS, type Dataset } from "./dataset";
-import { DIAGRAMS, diagramById, diagramPath, diagramsShowing, diagramText } from "./diagrams";
+import { DIAGRAMS, diagramById, diagramRefsText, diagramText, roamingRoles } from "./diagrams";
 import { formatEntity, formatHit } from "./format";
 import { normalize, resolve, search, type SearchFilters } from "./search";
 import type { Entity, EntityKind } from "./types";
@@ -71,6 +71,17 @@ function resolveFiltered(dataset: Dataset, query: string, filters: SearchFilters
   return top.entity;
 }
 
+/** One entry in full, with the diagrams that draw it and an interface's roaming roles. */
+export function entityText(entity: Entity, dataset: Dataset, pluginId: string): string {
+  const refs = diagramRefsText(entity.id, dataset, pluginId);
+  return refs ? `${formatEntity(entity, dataset, pluginId)}\n${refs}` : formatEntity(entity, dataset, pluginId);
+}
+
+/** An entry as `show --json` prints it; an interface also lists the roaming roles the diagrams draw it with. */
+function entityJson(entity: Entity, dataset: Dataset): object {
+  return entity.kind === "if" ? { ...entity, roaming: roamingRoles(entity.id, dataset) } : entity;
+}
+
 /**
  * Markdown for a lookup: the full entry when the query names one entity
  * exactly (within the filters, when given), followed by the other top
@@ -87,11 +98,7 @@ export function lookup(dataset: Dataset, input: LookupInput, pluginId: string): 
   const exact = filtered ? resolveFiltered(dataset, input.query, filters) : resolve(dataset, input.query);
   const hits = search(dataset, input.query, filters, limit + 1).filter((hit) => hit.id !== exact?.id);
   const parts: string[] = [];
-  if (exact) {
-    const drawn = diagramsShowing(exact.id);
-    const diagrams = drawn.map((diagram) => `${diagram.id} (${diagramPath(pluginId, diagram.id, exact.id)})`).join(", ");
-    parts.push(drawn.length > 0 ? `${formatEntity(exact, dataset, pluginId)}\nDiagrams: ${diagrams}` : formatEntity(exact, dataset, pluginId));
-  }
+  if (exact) parts.push(entityText(exact, dataset, pluginId));
   const others = hits.slice(0, exact ? limit - 1 : limit);
   if (others.length > 0) {
     if (exact) parts.push("Other matches:");
@@ -225,7 +232,7 @@ export default function plugin(bb: BbPluginApi): void {
             }
             return {
               exitCode: 0,
-              stdout: input.options.json ? `${JSON.stringify(entity)}\n` : `${formatEntity(entity, dataset, bb.pluginId)}\n`,
+              stdout: input.options.json ? `${JSON.stringify(entityJson(entity, dataset))}\n` : `${entityText(entity, dataset, bb.pluginId)}\n`,
             };
           },
         }),

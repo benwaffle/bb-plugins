@@ -53,6 +53,14 @@ export interface DiagramEdge {
   loop?: "top" | "bottom" | "left" | "right";
   /** For a bus attachment, the x where the line leaves the box; the box centre by default. */
   x?: number;
+  /**
+   * For a roaming reference point, the role of each end, `from` first: "v" for the VPLMN or "h" for
+   * the HPLMN, then the network function, as ["vNRF", "hNRF"]. The label then reads "N27 - vNRF_hNRF".
+   * Every line between a VPLMN box and an HPLMN box carries roles.
+   */
+  roles?: [from: string, to: string];
+  /** The spec text an edge rests on beyond the cited figures: "TS 23.501 §4.2.4 NOTE 4". */
+  source?: string;
 }
 
 /** A labelled dashed area: a PLMN, an access network, the IMS. */

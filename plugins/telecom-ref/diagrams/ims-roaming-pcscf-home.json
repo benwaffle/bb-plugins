@@ -1,0 +1,41 @@
+{
+  "id": "ims-roaming-pcscf-home",
+  "title": "IMS",
+  "group": "ims",
+  "variant": "Roaming, P-CSCF in HPLMN",
+  "summary": "IMS local breakout with the P-CSCF in the home network: the UE's IP connectivity breaks out in the visited network, so Gm crosses from the visited UE to the home P-CSCF. The home P-CSCF uses the H-PCRF over Rx, which in EPS reaches the V-PCRF over S9.",
+  "figures": [
+    {
+      "doc": "TS 23.228",
+      "clause": "M.2.1.1",
+      "figure": "M.2.1.1-1",
+      "title": "EPS/5GS architecture for IMS Local breakout with PCSCF located in home network",
+      "shows": ["if/Gm", "if/Rx", "if/S9", "if/Mx", "if/Iq"]
+    }
+  ],
+  "notes": [
+    "The figure labels the line from the P-CSCF toward the S-CSCF Mx.",
+    "The figure draws the EPS/5GS access, the media path, the MRFP, and the rest of the IMS core without labelled reference points; they are left out."
+  ],
+  "width": 1000,
+  "height": 360,
+  "regions": [
+    { "label": "VPLMN", "x": 10, "y": 10, "w": 420, "h": 340, "labelAt": "bottom-left" },
+    { "label": "HPLMN", "x": 450, "y": 10, "w": 540, "h": 340, "labelAt": "bottom-right" }
+  ],
+  "nodes": [
+    { "id": "ue", "nfs": ["nf/UE"], "x": 60, "y": 90, "w": 64 },
+    { "id": "vpcrf", "nfs": ["nf/PCRF", "nf/PCF"], "labels": ["V-PCRF", "vPCF"], "x": 260, "y": 250 },
+    { "id": "pcscf", "nfs": ["nf/P-CSCF"], "x": 580, "y": 90 },
+    { "id": "scscf", "nfs": ["nf/S-CSCF"], "x": 860, "y": 90 },
+    { "id": "hpcrf", "nfs": ["nf/PCRF"], "labels": ["H-PCRF"], "x": 580, "y": 250 },
+    { "id": "imsagw", "nfs": ["nf/IMS-AGW"], "x": 780, "y": 190 }
+  ],
+  "edges": [
+    { "if": "if/Gm", "from": "ue", "to": "pcscf", "at": 0.45, "roles": ["vUE", "hP-CSCF"] },
+    { "if": "if/S9", "from": "vpcrf", "to": "hpcrf", "via": [[420, 236]], "at": 0.5, "roles": ["vPCRF", "hPCRF"] },
+    { "if": "if/Rx", "from": "pcscf", "to": "hpcrf", "via": [[560, 170]], "at": 0.6 },
+    { "if": "if/Iq", "from": "pcscf", "to": "imsagw", "via": [[620, 190]], "plane": "user", "at": 0.6 },
+    { "if": "if/Mx", "from": "pcscf", "to": "scscf" }
+  ]
+}

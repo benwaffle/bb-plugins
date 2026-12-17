@@ -1,0 +1,65 @@
+{
+  "id": "interworking-roaming-hr",
+  "title": "EPC and 5GC interworking",
+  "group": "interworking",
+  "variant": "Roaming, home routed",
+  "summary": "Interworking for a roaming UE with home-routed traffic: the combined SMF + PGW-C and UPF + PGW-U are in the HPLMN. From the VPLMN the SGW reaches them over S8-C and S8-U, the V-SMF and visited UPF over N16 and N9, the MME and AMF reach the HSS + UDM over S6a and N8, and the v-PCF reaches the h-PCF over N24.",
+  "figures": [
+    {
+      "doc": "TS 23.501",
+      "clause": "4.3.2",
+      "figure": "4.3.2-2",
+      "title": "Home-routed roaming architecture for interworking between 5GS and EPC/E-UTRAN",
+      "shows": ["if/S6a", "if/N8", "if/N10", "if/N24", "if/N7", "if/N15", "if/N16", "if/N11", "if/N4", "if/N9", "if/S8", "if/S11", "if/S1-MME", "if/S1-U", "if/N26", "if/N3", "if/N2", "if/N1"]
+    }
+  ],
+  "notes": [
+    "UE to E-UTRAN and UE to NG-RAN are unlabelled in the figure; they are drawn here as LTE-Uu and NR-Uu."
+  ],
+  "width": 1260,
+  "height": 800,
+  "regions": [
+    { "label": "HPLMN", "x": 10, "y": 10, "w": 1240, "h": 370, "labelAt": "top-left" },
+    { "label": "VPLMN", "x": 10, "y": 395, "w": 1240, "h": 395, "labelAt": "bottom-left" }
+  ],
+  "nodes": [
+    { "id": "hssudm", "nfs": ["nf/HSS", "nf/UDM"], "x": 560, "y": 60, "w": 124 },
+    { "id": "smfpgwc", "nfs": ["nf/SMF", "nf/PGW-C"], "x": 560, "y": 190, "w": 124 },
+    { "id": "hpcf", "nfs": ["nf/PCF"], "labels": ["h-PCF"], "x": 850, "y": 190 },
+    { "id": "upfpgwu", "nfs": ["nf/UPF", "nf/PGW-U"], "x": 560, "y": 320, "w": 124 },
+    { "id": "vpcf", "nfs": ["nf/PCF"], "labels": ["v-PCF"], "x": 850, "y": 470 },
+    { "id": "mme", "nfs": ["nf/MME"], "x": 150, "y": 540 },
+    { "id": "sgw", "nfs": ["nf/SGW"], "x": 340, "y": 660, "w": 140 },
+    { "id": "eutran", "nfs": ["nf/eNodeB"], "labels": ["E-UTRAN"], "x": 150, "y": 660 },
+    { "id": "ue4g", "nfs": ["nf/UE"], "x": 150, "y": 750, "w": 80 },
+    { "id": "vsmf", "nfs": ["nf/SMF"], "labels": ["v-SMF"], "x": 700, "y": 540 },
+    { "id": "vupf", "nfs": ["nf/UPF"], "x": 700, "y": 660 },
+    { "id": "amf", "nfs": ["nf/AMF"], "x": 1050, "y": 540 },
+    { "id": "ngran", "nfs": ["nf/gNB"], "labels": ["NG-RAN"], "x": 1050, "y": 660 },
+    { "id": "ue5g", "nfs": ["nf/UE"], "x": 1050, "y": 750, "w": 80 }
+  ],
+  "edges": [
+    { "if": "if/S6a", "from": "mme", "to": "hssudm", "via": [[150, 60]], "at": 0.3, "roles": ["vMME", "hHSS"] },
+    { "if": "if/S8", "label": "S8-C", "from": "sgw", "to": "smfpgwc", "via": [[285, 206]], "at": 0.55, "roles": ["vSGW", "hPGW-C"] },
+    { "if": "if/S8", "label": "S8-U", "from": "sgw", "to": "upfpgwu", "via": [[395, 320]], "plane": "user", "at": 0.38, "roles": ["vSGW", "hPGW-U"] },
+    { "if": "if/N8", "from": "amf", "to": "hssudm", "via": [[1140, 524], [1140, 76]], "at": 0.25, "roles": ["vAMF", "hUDM"] },
+    { "if": "if/N24", "from": "vpcf", "to": "hpcf", "at": 0.35, "roles": ["vPCF", "hPCF"] },
+    { "if": "if/N16", "from": "vsmf", "to": "smfpgwc", "via": [[680, 214]], "at": 0.6, "roles": ["vSMF", "hSMF"] },
+    { "if": "if/N9", "from": "vupf", "to": "upfpgwu", "via": [[600, 660], [600, 352]], "plane": "user", "at": 0.45, "roles": ["vUPF", "hUPF"] },
+    { "if": "if/N10", "from": "smfpgwc", "to": "hssudm" },
+    { "if": "if/N7", "from": "smfpgwc", "to": "hpcf" },
+    { "if": "if/N4", "from": "smfpgwc", "to": "upfpgwu" },
+    { "if": "if/N15", "from": "amf", "to": "vpcf", "via": [[1010, 470]], "at": 0.4 },
+    { "if": "if/N11", "from": "amf", "to": "vsmf", "at": 0.5 },
+    { "if": "if/N4", "from": "vsmf", "to": "vupf" },
+    { "if": "if/S11", "from": "mme", "to": "sgw", "at": 0.45 },
+    { "if": "if/S1-MME", "from": "eutran", "to": "mme" },
+    { "if": "if/S1-U", "from": "eutran", "to": "sgw", "plane": "user" },
+    { "if": "if/N26", "from": "mme", "to": "amf", "via": [[170, 410], [1080, 410]], "at": 0.33 },
+    { "if": "if/N3", "from": "ngran", "to": "vupf", "plane": "user" },
+    { "if": "if/N2", "from": "ngran", "to": "amf" },
+    { "if": "if/N1", "from": "ue5g", "to": "amf", "via": [[1200, 750], [1200, 556]], "at": 0.5 },
+    { "if": "if/LTE-Uu", "from": "ue4g", "to": "eutran", "plane": "user" },
+    { "if": "if/NR-Uu", "from": "ue5g", "to": "ngran", "plane": "user" }
+  ]
+}

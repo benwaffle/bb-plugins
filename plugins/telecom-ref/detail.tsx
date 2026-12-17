@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { experimental_Icon as Icon, experimental_usePluginId, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { entityCode, entityShortName, entityTitle, gtpLabel, hexByte, KIND_BADGES, vendorLabel, type Dataset } from "./dataset";
-import { diagramPath, diagramsShowing, diagramSubPath } from "./diagrams";
+import { diagramById, diagramPath, diagramsShowing, diagramSubPath, roamingRoles } from "./diagrams";
 import { abnfLine, cardinality, codeLabel, PANEL_PATH, specLabel } from "./format";
 import type {
   AppEntity,
@@ -146,6 +146,53 @@ function DiagramLinks({ id }: { id: string }) {
               <span className="min-w-0 flex-1 truncate">{diagram.title}</span>
               <span className="shrink-0 text-[11px] text-muted-foreground">{diagram.variant}</span>
             </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The roaming labels an interface is drawn with ("N27 - vNRF_hNRF"), each with its sources and diagrams. */
+function RoamingLinks({ id, dataset }: { id: string; dataset: Dataset }) {
+  const pluginId = experimental_usePluginId();
+  const navigate = useBbNavigate();
+  const roles = roamingRoles(id, dataset);
+  if (roles.length === 0) return null;
+  return (
+    <section className="space-y-1.5">
+      <h2 className={`${SECTION_HEADING} flex items-baseline gap-1.5`}>
+        Roaming roles
+        <span className="tabular-nums text-muted-foreground/70">{roles.length}</span>
+      </h2>
+      <ul className="space-y-2">
+        {roles.map((role) => (
+          <li key={role.label} className="text-sm">
+            <p className="font-medium text-foreground">{role.label}</p>
+            <p className="text-[12px] leading-5 text-muted-foreground">
+              {role.interPlmn ? "VPLMN to HPLMN" : `Within the ${role.roles[0].startsWith("v") ? "VPLMN" : "HPLMN"}`} · {role.sources.join("; ")}
+            </p>
+            <p className="text-[12px] leading-5">
+              {role.diagrams.map((diagramId, index) => {
+                const diagram = diagramById(diagramId);
+                return (
+                  <span key={diagramId}>
+                    {index > 0 ? ", " : null}
+                    <a
+                      href={diagramPath(pluginId, diagramId, id)}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                        event.preventDefault();
+                        navigate.toPluginPanel(PANEL_PATH, { subPath: diagramSubPath(diagramId, id) });
+                      }}
+                      className="text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground"
+                    >
+                      {diagram ? `${diagram.title} · ${diagram.variant}` : diagramId}
+                    </a>
+                  </span>
+                );
+              })}
+            </p>
           </li>
         ))}
       </ul>
@@ -803,6 +850,7 @@ export function DetailPage({ dataset, id }: { dataset: Dataset; id: string }) {
           {links.length > 0 || inDiagrams ? (
             <aside aria-label="Related entries" className="space-y-6 lg:border-l lg:border-border lg:pl-8">
               <DiagramLinks id={entity.id} />
+              <RoamingLinks id={entity.id} dataset={dataset} />
               {links.map(([title, ids]) => (
                 <LinkGroup key={title} title={title} ids={ids} dataset={dataset} />
               ))}

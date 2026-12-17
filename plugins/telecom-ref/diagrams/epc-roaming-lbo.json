@@ -44,11 +44,11 @@
     { "if": "if/S4", "from": "sgsn", "to": "sgw", "via": [[525, 110]], "at": 0.82 },
     { "if": "if/S10", "from": "mme", "to": "mme", "loop": "left" },
     { "if": "if/S11", "from": "mme", "to": "sgw", "via": [[575, 250]], "at": 0.2 },
-    { "if": "if/S6a", "from": "mme", "to": "hss", "at": 0.55 },
+    { "if": "if/S6a", "from": "mme", "to": "hss", "at": 0.55, "roles": ["vMME", "hHSS"] },
     { "if": "if/S5", "from": "sgw", "to": "pgw", "plane": "user" },
     { "if": "if/Gx", "from": "pgw", "to": "vpcrf" },
     { "if": "if/SGi", "from": "pgw", "to": "vdn", "plane": "user" },
-    { "if": "if/S9", "from": "vpcrf", "to": "hpcrf" },
+    { "if": "if/S9", "from": "vpcrf", "to": "hpcrf", "roles": ["vPCRF", "hPCRF"] },
     { "if": "if/Rx", "from": "hpcrf", "to": "hdn" }
   ]
 }

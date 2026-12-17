@@ -3,7 +3,7 @@
   "title": "5GC roaming",
   "group": "5gc-roaming",
   "variant": "Home routed",
-  "summary": "Home-routed roaming in service-based form: the V-SMF and visited UPF hand the PDU session to the H-SMF and home UPF over N16 (Nsmf) and N9, and the two PLMNs' service-based interfaces meet only through the vSEPP and hSEPP over N32.",
+  "summary": "Home-routed roaming in service-based form: the V-SMF and visited UPF hand the PDU session to the H-SMF and home UPF over N16 (Nsmf) and N9, and the two PLMNs' service-based interfaces meet only through the vSEPP and hSEPP over N32-c and N32-f.",
   "figures": [
     {
       "doc": "TS 23.501",
@@ -27,7 +27,7 @@
     { "id": "vnsacf", "nfs": ["nf/NSACF"], "x": 110, "y": 260 },
     { "id": "amf", "nfs": ["nf/AMF"], "x": 260, "y": 260 },
     { "id": "vsmf", "nfs": ["nf/SMF"], "labels": ["V-SMF"], "x": 460, "y": 260 },
-    { "id": "vsepp", "nfs": ["nf/SEPP"], "labels": ["vSEPP"], "x": 620, "y": 260, "w": 80, "tap": "vbus" },
+    { "id": "vsepp", "nfs": ["nf/SEPP"], "labels": ["vSEPP"], "x": 570, "y": 260, "w": 80, "tap": "vbus" },
     { "id": "ue", "nfs": ["nf/UE"], "x": 60, "y": 460, "w": 64 },
     { "id": "ran", "nfs": ["nf/gNB"], "labels": ["(R)AN"], "x": 240, "y": 460 },
     { "id": "vupf", "nfs": ["nf/UPF"], "x": 460, "y": 460 },
@@ -37,7 +37,7 @@
     { "id": "hnssf", "nfs": ["nf/NSSF"], "x": 1130, "y": 60 },
     { "id": "hnsacf", "nfs": ["nf/NSACF"], "x": 1240, "y": 60 },
     { "id": "nssaaf", "nfs": ["nf/NSSAAF"], "x": 1352, "y": 60, "w": 100 },
-    { "id": "hsepp", "nfs": ["nf/SEPP"], "labels": ["hSEPP"], "x": 800, "y": 260, "w": 80, "tap": "hbus" },
+    { "id": "hsepp", "nfs": ["nf/SEPP"], "labels": ["hSEPP"], "x": 830, "y": 260, "w": 80, "tap": "hbus" },
     { "id": "hsmf", "nfs": ["nf/SMF"], "labels": ["H-SMF"], "x": 940, "y": 260 },
     { "id": "ausf", "nfs": ["nf/AUSF"], "x": 1070, "y": 260 },
     { "id": "hpcf", "nfs": ["nf/PCF"], "x": 1200, "y": 260 },
@@ -57,7 +57,8 @@
     { "if": "if/Nnsacf", "from": "vnsacf", "to": "vbus" },
     { "if": "if/Namf", "from": "amf", "to": "vbus" },
     { "if": "if/Nsmf", "from": "vsmf", "to": "vbus" },
-    { "if": "if/N32", "from": "vsepp", "to": "hsepp" },
+    { "if": "if/N32", "label": "N32-c", "from": "vsepp", "to": "hsepp", "via": [[700, 248]], "roles": ["vSEPP", "hSEPP"], "source": "TS 29.573 §4.2.1" },
+    { "if": "if/N32", "label": "N32-f", "from": "vsepp", "to": "hsepp", "via": [[700, 272]], "roles": ["vSEPP", "hSEPP"], "source": "TS 29.573 §4.2.1" },
     { "if": "if/Nudm", "from": "udm", "to": "hbus" },
     { "if": "if/Nnrf", "from": "hnrf", "to": "hbus" },
     { "if": "if/Nnef", "from": "hnef", "to": "hbus" },
@@ -73,10 +74,13 @@
     { "if": "if/NR-Uu", "from": "ue", "to": "ran", "plane": "user" },
     { "if": "if/N3", "from": "ran", "to": "vupf", "plane": "user" },
     { "if": "if/N4", "from": "vsmf", "to": "vupf" },
-    { "if": "if/N9", "from": "vupf", "to": "hupf", "plane": "user" },
+    { "if": "if/N9", "from": "vupf", "to": "hupf", "plane": "user", "roles": ["vUPF", "hUPF"] },
     { "if": "if/N9", "from": "vupf", "to": "vupf", "loop": "bottom", "plane": "user" },
     { "if": "if/N4", "from": "hsmf", "to": "hupf" },
     { "if": "if/N9", "from": "hupf", "to": "hupf", "loop": "bottom", "plane": "user" },
     { "if": "if/N6", "from": "hupf", "to": "dn", "plane": "user" }
+  ],
+  "notes": [
+    "N32 is drawn as its two parts (TS 29.573 §4.2.1): N32-c, where the SEPPs negotiate security, and N32-f, which forwards the service-based messages between the PLMNs. Every service-based exchange between the VPLMN and the HPLMN crosses there; the reference point views name the pairs it carries."
   ]
 }
