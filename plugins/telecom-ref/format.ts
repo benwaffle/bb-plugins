@@ -1,6 +1,7 @@
+import { API_ROW_LIMIT, apiRows, apiTable, callbackRows, stage2Lines } from "./api";
 import { entityShortName, entityTitle, gtpLabel, hexByte, KIND_BADGES, vendorLabel, type Dataset } from "./dataset";
 import type { SearchHit } from "./search";
-import type { AvpFlags, AvpRef, Entity, GtpIeRow, GtpIeTable, PfcpIeRow, PfcpIeTable, ProtocolHeader, SpecRef } from "./types";
+import type { AvpFlags, AvpRef, Entity, GtpIeRow, GtpIeTable, PfcpIeRow, PfcpIeTable, ProtocolHeader, ServiceEntity, SpecRef } from "./types";
 
 /** The nav panel path the page lives under, `/plugins/<pluginId>/<PANEL_PATH>/<entity id>`. */
 export const PANEL_PATH = "ref";
@@ -123,6 +124,8 @@ export function factLine(entity: Entity, dataset: Dataset): string {
       parts.push(`produced by ${names([entity.producer])}`);
       if (entity.consumers.length > 0) parts.push(`consumers: ${names(entity.consumers)}`);
       parts.push(`${entity.operations.length} operation${entity.operations.length === 1 ? "" : "s"}`);
+      const apis = entity.apis.map((api) => (api.name ? `${api.name} ${api.version ?? ""}`.trim() : api.file));
+      if (apis.length > 0) parts.push(`API ${apis.join(", ")}`);
       break;
     }
     case "proto":
@@ -281,8 +284,46 @@ export function formatHit(hit: SearchHit, dataset: Dataset): string {
   return lines.join("\n");
 }
 
-/** Everything about one entity, with its cross-links, as bounded markdown. */
-export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string): string {
+/**
+ * A service's HTTP APIs: base URI and source, a table of methods and paths with the stage-2 operation
+ * each carries, the callbacks the producer sends, and the stage-2 operations with no mapping. With
+ * `detail`, every row (not the first API_ROW_LIMIT) with its operationId, bodies, and success codes,
+ * and each stage-2 operation with its mapping and stage-3 clause.
+ */
+export function serviceApiLines(entity: ServiceEntity, detail: boolean): string[] {
+  const lines: string[] = [];
+  if (entity.apis.length === 0) {
+    if (entity.apiNote) lines.push(`HTTP API: none (${entity.apiNote}).`);
+    return lines;
+  }
+  for (const api of entity.apis) {
+    const source = [api.file, api.apiVersion ? `API version ${api.apiVersion}` : null, specLabel(api.spec), api.annex ? `annex ${api.annex}` : null]
+      .filter(Boolean)
+      .join(", ");
+    lines.push("", `API ${api.name ?? api.file}${api.version ? ` ${api.version}` : ""}: ${api.baseUri} (${source})`);
+    const rows = apiRows(entity, api);
+    const shown = detail ? rows : rows.slice(0, API_ROW_LIMIT);
+    lines.push(...apiTable(shown, { detail }));
+    if (rows.length > shown.length) {
+      lines.push(`… ${rows.length - shown.length} more; look up a path (\`${api.name ?? api.file} /path\`) or ask for detail.`);
+    }
+    const callbacks = callbackRows(entity, api);
+    if (callbacks.length > 0) {
+      const text = callbacks.map((callback) => {
+        const facts = [callback.stage2.join(", ") || null, callback.from ? `URI from ${callback.from.method} ${callback.from.path}` : null].filter(Boolean).join("; ");
+        return `${callback.method} ${callback.uri}${facts ? ` (${facts})` : ""}`;
+      });
+      lines.push(`Callbacks, producer to consumer: ${text.join("; ")}`);
+    }
+  }
+  if (entity.unmapped.length > 0) lines.push(`Not mapped to HTTP (stage 3 gives no mapping this reference could confirm): ${entity.unmapped.join(", ")}`);
+  if (detail) lines.push("", "Stage-2 operations:", ...stage2Lines(entity, specLabel));
+  lines.push("");
+  return lines;
+}
+
+/** Everything about one entity, with its cross-links, as bounded markdown; `detail` prints SBI APIs in full. */
+export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string, options: { detail?: boolean } = {}): string {
   const lines = [`## ${KIND_BADGES[entity.kind]} ${entityTitle(entity)}`, factLine(entity, dataset)];
   if (entity.description) lines.push("", entity.description);
   const section = (label: string, ids: readonly string[]) => {
@@ -341,6 +382,7 @@ export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string)
       });
       const more = entity.operations.length - shown.length;
       if (shown.length > 0) lines.push(`Operations: ${shown.join("; ")}${more > 0 ? `; … ${more} more` : ""}`);
+      lines.push(...serviceApiLines(entity, options.detail ?? false));
       section("Producer", [entity.producer]);
       section("Consumers", entity.consumers);
       section("Reference points", entity.interfaces);
@@ -348,6 +390,10 @@ export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string)
       break;
     }
     case "proto":
+      for (const note of entity.notes) {
+        lines.push(`- ${note.title}: ${note.text} (${note.spec.map(specLabel).join("; ")})`);
+      }
+      if (entity.notes.length > 0) lines.push("");
       section("Runs over", entity.over);
       section("Carries", entity.carries);
       section("Interfaces", entity.interfaces);

@@ -26,6 +26,7 @@ import type {
   ProtocolEntity,
   ServiceEntity,
 } from "./types";
+import { OperationHttpCell, ServiceApis } from "./api-section";
 import { CodeBadge, EntityLink, KindBadge, SECTION_HEADING, SpecPill } from "./ui";
 import { openSearch, rememberRecent } from "./view";
 
@@ -446,6 +447,12 @@ function serviceBody(entity: ServiceEntity, dataset: Dataset): Body {
           rows={[
             ["Producer", <EntityLink id={entity.producer} dataset={dataset} />],
             ["Also called", entity.aliases.length > 0 ? entity.aliases.join(", ") : null],
+            [
+              "API",
+              entity.apis.length > 0 ? (
+                <span className="font-mono text-[13px]">{entity.apis.map((api) => `${api.name ?? api.file}${api.version ? ` ${api.version}` : ""}`).join(", ")}</span>
+              ) : null,
+            ],
           ]}
         />
         {entity.operations.length > 0 ? (
@@ -455,6 +462,7 @@ function serviceBody(entity: ServiceEntity, dataset: Dataset): Body {
                 <tr className="border-b border-border">
                   <th className={TH}>Operation</th>
                   <th className={TH}>Semantics</th>
+                  <th className={TH}>HTTP</th>
                   <th className={`${TH} pr-0`}>Example consumers</th>
                 </tr>
               </thead>
@@ -463,6 +471,14 @@ function serviceBody(entity: ServiceEntity, dataset: Dataset): Body {
                   <tr key={operation.name} className="border-b border-border/50 last:border-b-0">
                     <td className={`${TD} font-mono text-[13px]`}>{operation.name}</td>
                     <td className={`${TD} text-muted-foreground`}>{operation.semantics ?? "—"}</td>
+                    <td className={TD}>
+                      <OperationHttpCell operation={operation} />
+                      {operation.stage3 ? (
+                        <div className="mt-1">
+                          <SpecPill spec={operation.stage3} />
+                        </div>
+                      ) : null}
+                    </td>
                     <td className={`${TD} pr-0`}>
                       <InlineLinks ids={operation.consumers} dataset={dataset} separator=", " />
                     </td>
@@ -470,8 +486,14 @@ function serviceBody(entity: ServiceEntity, dataset: Dataset): Body {
                 ))}
               </tbody>
             </table>
+            {entity.unmapped.length > 0 && entity.apis.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Not mapped: {entity.unmapped.join(", ")}. The stage-3 spec gives no HTTP mapping for them that this reference could confirm.
+              </p>
+            ) : null}
           </Section>
         ) : null}
+        <ServiceApis entity={entity} dataset={dataset} />
       </>
     ),
     links: [
@@ -491,6 +513,23 @@ function protocolBody(entity: ProtocolEntity): Body {
             ["Also called", entity.aliases.length > 0 ? entity.aliases.join(", ") : null],
           ]}
         />
+        {entity.notes.length > 0 ? (
+          <Section title="How it works">
+            <dl className="space-y-4">
+              {entity.notes.map((note) => (
+                <div key={note.title} className="space-y-1.5">
+                  <dt className="text-sm font-medium text-foreground">{note.title}</dt>
+                  <dd className="max-w-[68ch] text-sm leading-6 text-foreground">{note.text}</dd>
+                  <dd className="flex flex-wrap gap-1.5">
+                    {note.spec.map((spec) => (
+                      <SpecPill key={`${spec.doc}-${spec.clause ?? ""}`} spec={spec} />
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Section>
+        ) : null}
         {entity.header ? (
           <section className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

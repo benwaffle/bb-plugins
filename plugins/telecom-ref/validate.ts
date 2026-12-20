@@ -1,6 +1,6 @@
 import { allEntities, entityKind, GTP_VERSIONS, gtpVersion } from "./dataset";
 import { normalize } from "./search";
-import type { Entity, EntityKind, GtpIeTable, GtpMessageEntity, PfcpIeTable, RawDataset, SpecRef } from "./types";
+import type { Entity, EntityKind, GtpIeTable, GtpMessageEntity, PfcpIeTable, RawDataset, ServiceEntity, SpecRef } from "./types";
 
 export interface ValidationIssue {
   id: string;
@@ -80,6 +80,46 @@ const SPEC_DOC = /^(TS \d{2}\.\d{3}|RFC \d{3,5})$/;
  * version, or protocol or that links across GTP versions, and a search index
  * that misses or duplicates an entity.
  */
+/**
+ * An SBI service's HTTP mappings agree with its APIs: each mapped request is an operation of the API it
+ * names (or of the service it is carried by), each callback is one the API declares or lists, and
+ * `unmapped` lists exactly the operations with no mapping.
+ */
+function serviceApiIssues(entity: ServiceEntity, byId: ReadonlyMap<string, Entity>, issues: ValidationIssue[]): void {
+  entity.operations.forEach((operation, index) => {
+    const owner = operation.via ? byId.get(operation.via) : entity;
+    if (!owner || owner.kind !== "svc") return;
+    for (const http of operation.http) {
+      const api = owner.apis.find((candidate) => (candidate.name ?? candidate.file) === http.api);
+      const field = `operations[${index}].http`;
+      if (!api) {
+        issues.push({ id: entity.id, field, message: `names API ${http.api}, which ${owner.id} does not have` });
+        continue;
+      }
+      const known = http.callback
+        ? api.operations.some((op) => op.callbacks.some((cb) => cb.method === http.method && cb.uri === http.path)) ||
+          api.notifications.some((note) => note.method === http.method && note.uri === http.path)
+        : api.operations.some((op) => op.method === http.method && op.path === http.path);
+      if (!known) issues.push({ id: entity.id, field, message: `${http.method} ${http.path} is not in ${api.file}` });
+    }
+  });
+  const unmapped = entity.operations.filter((operation) => operation.http.length === 0 && operation.via === null).map((operation) => operation.name);
+  if (unmapped.join("\n") !== entity.unmapped.join("\n")) {
+    issues.push({ id: entity.id, field: "unmapped", message: `lists ${entity.unmapped.join(", ") || "nothing"}, expected ${unmapped.join(", ") || "nothing"}` });
+  }
+  for (const api of entity.apis) {
+    if (!api.baseUri.startsWith("{apiRoot}/") && !api.baseUri.startsWith("{")) {
+      issues.push({ id: entity.id, field: "apis", message: `${api.file} base URI ${api.baseUri} has no {apiRoot}` });
+    }
+    const seen = new Set<string>();
+    for (const op of api.operations) {
+      const key = `${op.method} ${op.path}`;
+      if (seen.has(key)) issues.push({ id: entity.id, field: "apis", message: `${api.file} lists ${key} twice` });
+      seen.add(key);
+    }
+  }
+}
+
 export function validateDataset(raw: RawDataset): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const byId = new Map<string, Entity>();
@@ -154,6 +194,12 @@ export function validateDataset(raw: RawDataset): ValidationIssue[] {
         links(entity, "consumers", entity.consumers, "nf");
         entity.operations.forEach((operation, index) => links(entity, `operations[${index}].consumers`, operation.consumers, "nf"));
         links(entity, "interfaces", entity.interfaces, "if");
+        serviceApiIssues(entity, byId, issues);
+        entity.apis.forEach((api, index) => specs(entity, `apis[${index}].spec`, [api.spec]));
+        entity.operations.forEach((operation, index) => {
+          if (operation.stage3) specs(entity, `operations[${index}].stage3`, [operation.stage3]);
+          link(entity, `operations[${index}].via`, operation.via, "svc");
+        });
         break;
       case "proto":
         links(entity, "over", entity.over, "proto");
@@ -161,6 +207,10 @@ export function validateDataset(raw: RawDataset): ValidationIssue[] {
         links(entity, "interfaces", entity.interfaces, "if");
         links(entity, "messages", entity.messages, entity.id === PFCP_PROTOCOL ? "pfcpmsg" : "gtpmsg");
         if (entity.header) specs(entity, "header.spec", [entity.header.spec]);
+        entity.notes.forEach((note, index) => {
+          specs(entity, `notes[${index}].spec`, note.spec);
+          if (note.spec.length === 0) issues.push({ id: entity.id, field: `notes[${index}].spec`, message: "a note cites no clause" });
+        });
         break;
       case "gtpmsg": {
         link(entity, "reply", entity.reply, "gtpmsg");

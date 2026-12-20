@@ -4,7 +4,7 @@ A searchable 3GPP Release 18 reference inside bb: Diameter applications,
 commands, and AVPs, GTPv2-C, GTPv1-C, and GTPv1-U messages, IEs, cause
 values, and extension headers, PFCP messages, IEs, and cause values, EPC,
 CUPS, IMS, and 5GC reference points,
-network functions, 5GC SBI services, and protocols, all cross-linked. An AVP page links to the commands that carry it, the grouped
+network functions, 5GC SBI services with their HTTP APIs, and protocols, all cross-linked. An AVP page links to the commands that carry it, the grouped
 AVPs that contain it, its applications, their interfaces, and the network
 functions at each end. Every entry cites the spec clause that defines it.
 
@@ -29,7 +29,7 @@ bb plugin install path:. --plugin telecom-ref
 - **Telecom reference** in the navigation opens the search page. Type an
   abbreviation (`ULR`), a name (`Subscription-Data`), a code (`316`,
   `AVP 1400`), an interface (`S6a`, `Sxb`), a network function (`HSS`), an SBI service
-  (`Nsmf_PDUSession`), a protocol (`PFCP`, which also lists the interfaces
+  (`Nsmf_PDUSession`) or its API (`nsmf-pdusession`), a protocol (`PFCP`, which also lists the interfaces
   that carry it), or a GTP message, IE, cause, or extension header
   (`Create Session Request`, `F-TEID`, `gtpv2 32`, `0x85`), or a PFCP
   message, IE, or cause (`Session Establishment Request`, `Create PDR`,
@@ -74,6 +74,7 @@ bb plugin install path:. --plugin telecom-ref
 | GTPv2-C | TS 29.274 V18.8.0, Sv messages TS 29.280 V18.0.0 | All message types with reply pairing, interfaces, and IE tables (presence, instance, grouped IEs); all IE types; all cause values; the header |
 | GTPv1-C | TS 29.060 V18.0.0 | All GTP-C message types with IE tables; all IE types, cause values, and extension headers; the header |
 | GTPv1-U | TS 29.281 V18.4.0 | All message types with IE tables, IE types, and extension headers; the header; UDP port 2152 and the interfaces of §1 |
+| SBI service APIs | The OpenAPI files in the zips of TS 29.502 to TS 29.675 and TS 32.291 at the versions cited, TS 29.122 for the NEF northbound APIs | 115 of 119 services: 120 APIs, 528 resources, 885 HTTP operations with operationId, summary, success codes, bodies, custom operations, and callbacks; 268 of 411 stage-2 operations mapped to a method and path |
 | PFCP | TS 29.244 V18.10.0 | All message types (Table 7.3-1) with reply pairing, reference points, and IE tables (§7.4, §7.5: presence, applicability on Sxa, Sxb, Sxc, N4, N4mb, grouped IEs); all IE types (Table 8.1.2-1); all cause values (§8.2.1); the header (§7.2.2) |
 
 Every AVP that the in-scope applications carry, directly or inside a grouped
@@ -104,6 +105,25 @@ points are the Applicability columns of Table 7.3-1; an IE row's are the
 Appl. columns of its table. N4mb and the MB-UPF come from TS 23.247.
 Condition text and IE octet layouts are not included.
 
+SBI APIs come from the OpenAPI files each stage-3 spec ships in its 3GPP
+archive zip, at the version the reference cites for that spec (the 3GPP
+forge repository `all/5G_APIs` at tag `TSG113-Rel18` holds the same files
+and is what the spot check compares against). An API's spec clause comes
+from the spec's API table, its "<service> Service API" clause, or
+`data/curated/openapi.yaml`, which also ties the NEF northbound services of
+TS 29.522 to their files with quotes from the spec. A stage-2 operation maps
+to a method and path only where the stage-3 clause of that operation names
+the resource, the custom operation, the URI, or the callback; the rest are
+listed as not mapped rather than guessed. Most unmapped operations (78) are
+NEF northbound services, which TS 29.522 describes by procedure rather than
+operation by operation. Four services have no API: Nmfaf_ContextManagement
+and Nnef_TrafficInfluence (no OpenAPI file in their stage-3 spec) and
+Nnwdaf_MLModelInfo and Nnwdaf_MLModelTrainingInfo (no stage-3 spec). Data
+types beyond their schema names, query parameters, and header lists are not
+included. The SBI protocol entry explains the HTTP/2 conventions, each with
+the TS 29.500, TS 29.501, TS 29.510, TS 29.573, or TS 33.501 clause it
+summarizes.
+
 Known gaps: TS 32.299 ships as a Word 97 file whose AVP tables do not convert,
 so its charging AVPs have types (from TS 29.230) but no flag rules. Some IETF
 AVPs from RFCs without a flag table have no flag rules either.
@@ -119,6 +139,11 @@ npm run data            # uv run data/build.py
 
 `uv run data/build.py --only pfcp` rebuilds only the PFCP entries on top of
 the committed JSON. TS 29.244 is a .docx, so this works without `textutil`.
+
+`uv run data/build.py --only sbi` rebuilds only the SBI service APIs, their
+operation mappings, and the protocol entries on top of the committed JSON.
+It reads the Word 97 stage-3 specs itself (`data/specdoc.py`), so it also
+works without `textutil`. The mapping rules are in `data/sbi.py`.
 
 `data/build.py` downloads the IANA registries, the RFCs, and the Rel-18 spec
 archives into `data/.cache/` (ignored by git), the GTP specs from the
