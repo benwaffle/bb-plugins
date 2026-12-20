@@ -6,7 +6,7 @@ shown with bb's `inline-vis` directive, receives each line the moment it is
 written. Updates are pushed, not polled, and it works when bb runs on a
 remote machine.
 
-![A test run's progress filling in on a page inline in bb chat as the runner appends JSON lines](media/demo.gif)
+https://github.com/user-attachments/assets/1a4fdf5f-a094-4339-bda5-883a5ba6f86a
 
 ```sh
 bb live init build
