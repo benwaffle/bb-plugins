@@ -152,11 +152,13 @@ export class LiveFeeds {
       run: args.run,
       key,
     });
-    const result = await this.options.host.init(record, { reset: args.reset, client });
-    // A new key invalidates every page still connected with the old one.
+    // The record that accepts the new key is stored before any file carries
+    // it, so a page never holds a key the server would refuse. A new key also
+    // invalidates every page still connected with the old one.
+    await this.options.store.put(record);
     this.closeFeed(args.thread, args.run, "revoked");
     this.clearRevokeTimer(args.thread, args.run);
-    await this.options.store.put(record);
+    const result = await this.options.host.init(record, { reset: args.reset, client });
     return { record, created: result.created, lines: result.lines, pages: result.pages, previous: existing ?? null };
   }
 
@@ -552,12 +554,12 @@ export function trimReplay(events: FeedEvent[]): FeedEvent[] {
   return start === 0 ? events : events.slice(start);
 }
 
-/** Keep the newest frozen events whose JSON fits in FROZEN_MAX_BYTES. */
+/** Keep the newest frozen events whose JSON, as frozenClientSource escapes it, fits in FROZEN_MAX_BYTES. */
 export function trimFrozen(events: FrozenEvent[]): FrozenEvent[] {
   let bytes = 0;
   let start = events.length;
   while (start > 0) {
-    const size = Buffer.byteLength(JSON.stringify(events[start - 1])) + 1;
+    const size = Buffer.byteLength(JSON.stringify(events[start - 1]).replace(/</g, "\\u003c")) + 1;
     if (bytes + size > FROZEN_MAX_BYTES) break;
     bytes += size;
     start -= 1;

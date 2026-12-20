@@ -50,9 +50,11 @@ written, without polling, and works the same when bb runs on a remote machine.
    It replaces `<script src="build.live.js"></script>` with the client itself.
    bb's web app, bb connect and phones can't load a sibling script into an
    inline page, so a page that skips this step stays on "connecting" there.
-   Edit the page with the inline block in place, or run `bb live page` again
-   after rewriting it. A later `bb live init` and the end of the run update
-   the inline copy for you.
+   The inline block holds the run's key, so don't read, print or edit it. To
+   change the page, write the whole file again with the
+   `<script src="build.live.js"></script>` tag and run `bb live page build`
+   again. A later `bb live init` and the end of the run update the inline copy
+   for you.
 
 3. Show the page as its own block in your reply, before the long command
    starts, so the user can watch it from the beginning:

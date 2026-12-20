@@ -74,7 +74,9 @@ export async function openFeed(
     throw error;
   }
   try {
-    const handle = await open(feed, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // O_NONBLOCK keeps a named pipe at the feed path from blocking the open;
+    // it has no effect on a regular file, and anything else is refused below.
+    const handle = await open(feed, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const stats = await handle.stat();
     if (!stats.isFile()) {
       await handle.close();

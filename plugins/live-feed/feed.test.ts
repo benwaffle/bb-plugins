@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -108,6 +110,11 @@ describe("openFeed", () => {
     await symlink(join(root, "secret"), feed);
     await expect(openFeed(directory, feed)).rejects.toThrow(/symlink/);
   });
+
+  it("refuses a named pipe without blocking on it", async () => {
+    await promisify(execFile)("mkfifo", [feed]);
+    await expect(openFeed(directory, feed)).rejects.toThrow(/regular file/);
+  }, 5000);
 
   it("refuses a symlinked live directory", async () => {
     const elsewhere = join(root, "elsewhere");

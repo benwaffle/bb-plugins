@@ -70,7 +70,11 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
   `<script src="<run>.live.js">` with a `data-bb-live="<run>"` block that holds
   the client. The host reads the client from disk, so the key never passes
   through the CLI. Every later client write (a new key, or the frozen copy
-  when the run ends) rewrites those blocks in `live/*.html` too. Frozen
+  when the run ends) rewrites those blocks in `live/*.html` too. Pages are
+  scanned in one linear pass that skips comments and other scripts, pages
+  that never mention the run are not parsed, named pipes and unreadable pages
+  are skipped one by one, and a rewritten page is written with mode 0600
+  because it holds the key. Frozen
   clients keep the newest 4 MiB of events so an inlined page stays under
   inline-vis's 5 MiB limit.
 - **End of a run.** A line whose object has `"done": true` ends the stream.

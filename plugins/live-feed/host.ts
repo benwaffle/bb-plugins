@@ -266,7 +266,11 @@ export function createHostEntry(options: HostEntryOptions = {}) {
         await ensureLiveDirectory(paths.directory);
         let created = false;
         const flags =
-          constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | (reset ? constants.O_TRUNC : 0);
+          constants.O_WRONLY |
+          constants.O_CREAT |
+          constants.O_NOFOLLOW |
+          constants.O_NONBLOCK |
+          (reset ? constants.O_TRUNC : 0);
         try {
           const existing = await lstat(paths.feed);
           if (!existing.isFile()) throw new Error("the feed is not a regular file");
@@ -275,7 +279,11 @@ export function createHostEntry(options: HostEntryOptions = {}) {
           created = true;
         }
         const handle = await open(paths.feed, flags, 0o600);
-        await handle.close();
+        try {
+          if (!(await handle.stat()).isFile()) throw new Error("the feed is not a regular file");
+        } finally {
+          await handle.close();
+        }
         await writeAtomically(paths.directory, paths.client, client);
         const pages = await inlineIntoPages(paths.directory, run, client);
         return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed), pages };
@@ -284,8 +292,14 @@ export function createHostEntry(options: HostEntryOptions = {}) {
       async append({ storageRoot, thread, run, lines }, context) {
         const paths = await confine({ storageRoot, thread, run }, context);
         await requirePlainDirectory(paths.directory);
-        const handle = await open(paths.feed, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+        // O_NONBLOCK: a named pipe at the feed path fails the open or the check
+        // below rather than blocking it.
+        const handle = await open(
+          paths.feed,
+          constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        );
         try {
+          if (!(await handle.stat()).isFile()) throw new Error("the feed is not a regular file");
           await handle.write(`${lines.join("\n")}\n`);
         } finally {
           await handle.close();

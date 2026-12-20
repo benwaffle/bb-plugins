@@ -152,6 +152,12 @@ describe("replay budget", () => {
     expect(kept.reduce((sum, event) => sum + ("data" in event ? event.data.length : 0), 0)).toBeLessThanOrEqual(REPLAY_MAX_BYTES);
   });
 
+  it("measures frozen events after escaping <", () => {
+    const events = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, data: "<".repeat(30_000) }));
+    const kept = trimFrozen(events);
+    expect(Buffer.byteLength(JSON.stringify(kept).replace(/</g, "\\u003c"))).toBeLessThanOrEqual(FROZEN_MAX_BYTES);
+  });
+
   it("keeps a frozen page under inline-vis's 5 MiB limit", () => {
     const events = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, data: "€".repeat(30_000) }));
     const kept = trimFrozen(events);
