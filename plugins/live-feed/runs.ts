@@ -560,7 +560,8 @@ export function trimReplay(events: FeedEvent[]): FeedEvent[] {
 
 /** Keep the newest frozen events whose JSON, as frozenClientSource escapes it, fits in FROZEN_MAX_BYTES. */
 export function trimFrozen(events: FrozenEvent[]): FrozenEvent[] {
-  let bytes = 0;
+  // The array's `[` and `]`; each event below adds its own comma or one of these.
+  let bytes = 1;
   let start = events.length;
   while (start > 0) {
     // frozenValueSource writes each of these JSON characters as one in the string literal, `\` and `"` as six.

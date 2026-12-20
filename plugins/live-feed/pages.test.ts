@@ -60,7 +60,8 @@ function fastest(run: () => void): number {
 /**
  * Expect scanning to grow linearly with the input: four times the input may
  * take up to eight times as long, where a quadratic scan would take sixteen.
- * A ratio, unlike a fixed budget, holds on a loaded machine.
+ * A ratio, unlike a fixed budget, holds on a loaded machine. Each `n` is
+ * large enough that the small input takes well over the 2 ms floor.
  */
 function expectLinear(label: string, make: (n: number) => string, n: number, maxLength?: number): void {
   const small = make(n);
@@ -73,19 +74,19 @@ function expectLinear(label: string, make: (n: number) => string, n: number, max
 describe("inlineClient on hostile pages", () => {
   it("stays linear on unclosed and repeated start tags", () => {
     const inputs: [string, (n: number) => string, number][] = [
-      ["<script ", (n) => "<script ".repeat(n), 12_000],
-      ['<script src="', (n) => '<script src="'.repeat(n), 8_000],
-      ["<script> then <script ", (n) => `<script>${"<script ".repeat(n)}`, 10_000],
-      ["<!--", (n) => "<!--".repeat(n), 15_000],
-      ["unclosed block", (n) => `<script data-bb-live="build">${"a".repeat(n)}`, 250_000],
-      ["unclosed src tags", (n) => '<script src="build.live.js">'.repeat(n), 5_000],
+      ["<script ", (n) => "<script ".repeat(n), 48_000],
+      ['<script src="', (n) => '<script src="'.repeat(n), 40_000],
+      ["<script> then <script ", (n) => `<script>${"<script ".repeat(n)}`, 300_000],
+      ["<!--", (n) => "<!--".repeat(n), 240_000],
+      ["unclosed block", (n) => `<script data-bb-live="build">${"a".repeat(n)}`, 8_000_000],
+      ["unclosed src tags", (n) => '<script src="build.live.js">'.repeat(n), 300_000],
       ["<a b=x ", (n) => "<a b=x ".repeat(n), 40_000],
       ["<a =", (n) => "<a =".repeat(n), 60_000],
       ["<svg> then <g>", (n) => `<svg>${"<g>".repeat(n)}`, 75_000],
-      ["double-escaped script", (n) => `<script><!--${"<script>".repeat(n)}`, 30_000],
+      ["double-escaped script", (n) => `<script><!--${"<script>".repeat(n)}`, 200_000],
       ["<select>", (n) => "<select>".repeat(n), 30_000],
-      ["<!--a-->", (n) => `${"<!--a-->".repeat(n)}<script src="build.live.js"></script>`, 30_000],
-      ["<!--a--!>", (n) => `${"<!--a--!>".repeat(n)}<script src="build.live.js"></script>`, 30_000],
+      ["<!--a-->", (n) => `${"<!--a-->".repeat(n)}<script src="build.live.js"></script>`, 120_000],
+      ["<!--a--!>", (n) => `${"<!--a--!>".repeat(n)}<script src="build.live.js"></script>`, 120_000],
     ];
     for (const [label, make, n] of inputs) expectLinear(label, make, n);
   });
