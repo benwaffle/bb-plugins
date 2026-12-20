@@ -1,6 +1,6 @@
 ---
 name: live-feed
-description: "Show live progress from a long-running bash or Python command inline in bb chat: the command appends JSON lines to a file, and a page of your own design receives them as they are written. Use with the bb live commands and the inline-vis directive when a build, test run, migration, scan or other long task should show progress the user can watch."
+description: "Show live progress from any long-running command or program inline in bb chat, whatever its language: it appends JSON lines to a file, and a page of your own design receives them as they are written. Use with the bb live commands and the inline-vis directive when a build, test run, migration, scan or other long task should show progress the user can watch."
 ---
 
 # Live feed
@@ -48,8 +48,10 @@ written, without polling, and works the same when bb runs on a remote machine.
    ::inline-vis{source="thread-storage" file="live/build.html"}
    ```
 
-4. Run the command. It appends one JSON value per line and ends with a line
-   whose object has `"done": true`:
+4. Run the command. Anything that can append to a file works: a shell
+   script, a Python or Node program, a build tool's hook, a compiled binary.
+   It appends one JSON value per line and ends with a line whose object has
+   `"done": true`. For example:
 
    ```sh
    echo '{"pct":40,"msg":"built 12/30"}' >> "$BB_THREAD_STORAGE/live/build.jsonl"
