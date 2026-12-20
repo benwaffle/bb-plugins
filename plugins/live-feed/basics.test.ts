@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { frozenClientSource, liveClientSource } from "./client.js";
+import { frozenClientSource, frozenJson, frozenValueSource, liveClientSource } from "./client.js";
 import { hashKey, keyMatches, mintKey } from "./keys.js";
-import { isRunName, relativeRunFile, requireRunName, runPaths } from "./names.js";
+import { isRunName, printable, relativeRunFile, requireRunName, runPaths } from "./names.js";
 import { controlFrame, eventFrame, openSseStream } from "./sse.js";
 import { FROZEN_MAX_BYTES, REPLAY_MAX_BYTES, trimFrozen, trimReplay } from "./runs.js";
+
+describe("printable", () => {
+  it("replaces terminal controls, line separators and bidi controls, and keeps other text", () => {
+    expect(printable("a\u001b[31mb\u0007c\u009bd\u2028e\u202ef\u2066g\u200fh")).toBe("a?[31mb?c?d?e?f?g?h");
+    expect(printable("page é 漢字 😀.html")).toBe("page é 漢字 😀.html");
+  });
+});
 
 describe("run names", () => {
   it("accepts lowercase letters, digits and dashes up to 64 characters", () => {
@@ -152,17 +159,27 @@ describe("replay budget", () => {
     expect(kept.reduce((sum, event) => sum + ("data" in event ? event.data.length : 0), 0)).toBeLessThanOrEqual(REPLAY_MAX_BYTES);
   });
 
-  it("measures frozen events after escaping <", () => {
-    const events = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, data: "<".repeat(30_000) }));
-    const kept = trimFrozen(events);
-    expect(Buffer.byteLength(JSON.stringify(kept).replace(/</g, "\\u003c"))).toBeLessThanOrEqual(FROZEN_MAX_BYTES);
+  /** Bytes of the events expression a frozen client holds, beyond the fixed `JSON.parse("")` around it. */
+  const frozenBytes = (kept: Parameters<typeof frozenJson>[0]) => Buffer.byteLength(frozenValueSource(frozenJson(kept))) - 'JSON.parse("")'.length;
+
+  it("measures frozen events as the client writes them", () => {
+    // `"` grows the most: \u0022 in the JSON, then \u005cu0022 in the string literal.
+    for (const char of ["<", '"', "\\", "a"]) {
+      const events = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, data: char.repeat(30_000) }));
+      const kept = trimFrozen(events);
+      expect(kept.at(-1)!.id).toBe(300);
+      expect(kept.length, char).toBeLessThan(300);
+      expect(frozenBytes(kept), char).toBeLessThanOrEqual(FROZEN_MAX_BYTES);
+      // Trimming keeps as many as fit: one more would not.
+      if (kept.length < events.length) expect(frozenBytes([events[events.length - kept.length - 1]!, ...kept]), char).toBeGreaterThan(FROZEN_MAX_BYTES);
+    }
   });
 
   it("keeps a frozen page under inline-vis's 5 MiB limit", () => {
     const events = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, data: "€".repeat(30_000) }));
     const kept = trimFrozen(events);
     expect(kept.at(-1)!.id).toBe(100);
-    expect(Buffer.byteLength(JSON.stringify(kept))).toBeLessThanOrEqual(FROZEN_MAX_BYTES);
+    expect(frozenBytes(kept)).toBeLessThanOrEqual(FROZEN_MAX_BYTES);
   });
 
   it("counts UTF-8 bytes, not characters", () => {

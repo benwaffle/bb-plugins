@@ -105,30 +105,68 @@ export function liveClientSource(config: LiveClientConfig): string {
  * holds nothing that can end a script, open a tag, close an HTML attribute,
  * or end or interpolate into a JS comment, string or template literal,
  * wherever the client ends up in a page.
+ *
+ * One pass over the `JSON.stringify` output, where a `"` outside a string
+ * always opens one, and a string runs to the next `"` that its own backslash
+ * escapes do not consume.
  */
 export function frozenJson(value: unknown): string {
-  return JSON.stringify(value).replace(JSON_STRING, (token) => {
-    const text = JSON.parse(token) as string;
-    let escaped = "";
-    for (let at = 0; at < text.length; at += 1) {
-      const char = text[at]!;
-      escaped += PLAIN.test(char) ? char : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
-    }
-    return `"${escaped}"`;
-  });
+  const json = JSON.stringify(value);
+  const parts: string[] = [];
+  let at = 0;
+  for (let open = json.indexOf('"'); open !== -1; open = json.indexOf('"', at)) {
+    let close = open + 1;
+    while (json[close] !== '"') close += json[close] === "\\" ? 2 : 1;
+    parts.push(json.slice(at, open), '"', escapeText(JSON.parse(json.slice(open, close + 1)) as string), '"');
+    at = close + 1;
+  }
+  parts.push(json.slice(at));
+  return parts.join("");
 }
 
-/** A JSON string token, quotes included. */
-const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
-/** The characters frozenJson keeps as they are. */
-const PLAIN = /^[A-Za-z0-9 _.,:-]$/;
+function isPlain(code: number): boolean {
+  return (
+    (code >= 0x61 && code <= 0x7a) || // a-z
+    (code >= 0x41 && code <= 0x5a) || // A-Z
+    (code >= 0x30 && code <= 0x3a) || // 0-9 and :
+    code === 0x20 ||
+    code === 0x5f || // _
+    code === 0x2e || // .
+    code === 0x2c || // ,
+    code === 0x2d // -
+  );
+}
+
+function escapeText(text: string): string {
+  const parts: string[] = [];
+  let plain = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    if (isPlain(code)) continue;
+    parts.push(text.slice(plain, at), `\\u${code.toString(16).padStart(4, "0")}`);
+    plain = at + 1;
+  }
+  parts.push(text.slice(plain));
+  return parts.join("");
+}
+
+/**
+ * `json` (frozenJson output) as the source of a JS expression that evaluates
+ * to the same value: `JSON.parse` of a string literal, with the only two
+ * characters a JS string treats specially, `\` and `"`, written as `\u`
+ * escapes. Evaluating the JSON as a JS literal instead would turn a
+ * `__proto__` key into the object's prototype.
+ */
+export function frozenValueSource(json: string): string {
+  return `JSON.parse("${json.replace(/[\\"]/g, (char) => (char === "\\" ? "\\u005c" : "\\u0022"))}")`;
+}
 
 export function frozenClientSource(run: string, events: readonly FrozenEvent[], truncatedBefore: number): string {
   return `// Written by the bb live-feed plugin when run "${run}" ended. The events
 // of the run are inline; this page no longer connects anywhere.
 (function () {
   "use strict";
-  var events = ${frozenJson(events)};
+  var events = ${frozenValueSource(frozenJson(events))};
   var truncatedBefore = ${truncatedBefore};
   ${SHARED}
   window.bbLive = {

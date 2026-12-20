@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { ExperimentalHostWatchListener } from "@get-bb/plugin-sdk/host";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { frozenJson, frozenValueSource } from "./client.js";
 import { createHostEntry, threadStorageBase, type HostEntryOptions } from "./host.js";
 import { DONE_GRACE_MS, MAX_KEY_AGE_MS, MAX_STREAMS_PER_RUN, REVOKED_RECORD_TTL_MS } from "./runs.js";
 import plugin from "./server.js";
@@ -221,7 +222,7 @@ describe("bb live page", () => {
     html = await readFile(page, "utf8");
     expect(html).not.toContain(second);
     expect(html).not.toContain("EventSource");
-    expect(html).toContain('{"id":1,"data":{"n":1}}');
+    expect(html).toContain(frozenValueSource(frozenJson({ id: 1, data: { n: 1 } })).slice('JSON.parse("'.length, -'")'.length));
     expect(html.match(/data-bb-live/g)).toHaveLength(1);
   });
 
@@ -397,7 +398,7 @@ describe("stream route", () => {
     const client = await readFile(join(root, "live", "build.live.js"), "utf8");
     expect(client).not.toContain("EventSource");
     expect(client).not.toContain(key);
-    expect(client).toContain('"seconds":3');
+    expect(client).toContain(frozenValueSource(frozenJson({ seconds: 3 })).slice('JSON.parse("{'.length, -'}")'.length));
     expect((await harness.fetchHttp("GET", streamUrl(key))).status).toBe(404);
     expect((await cli("send", "build", "{}")).exitCode).toBe(1);
     expect((await cli("status", "build")).stdout).toContain("ended");

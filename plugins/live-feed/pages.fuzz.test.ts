@@ -250,10 +250,20 @@ describe("frozen client in the wrong place", () => {
     expect(FROZEN).not.toMatch(/'|`|-->|--!>|<\//);
   });
 
-  it("escapes event data losslessly", () => {
-    const events = [...HOSTILE, "a\\\"b\\", "\\\\\"", "\ud800", "\\u003c", "é 漢字 😀", "tab\tnul\u0000"].map((data, i) => ({ id: i, data: { [data]: data } }));
-    const json = /var events = (.*);\n/.exec(frozenClientSource("build", events, 0))![1]!;
-    expect(JSON.parse(json)).toEqual(events);
+  it("escapes event data losslessly, as a browser evaluates the client", () => {
+    const texts = [...HOSTILE, "a\\\"b\\", "\\\\\"", "\ud800", "\\u003c", "é 漢字 😀", "tab\tnul\u0000", "__proto__", "constructor", "toString"];
+    // JSON.parse, as a live page does, so `__proto__` is a plain key here too.
+    const events = JSON.parse(JSON.stringify(texts.map((data, i) => ({ id: i, data: { [data]: data, nested: [{ [data]: 1 }] } }))));
+    const source = /var events = (.*);\n/.exec(frozenClientSource("build", events, 0))![1]!;
+    const evaluated = runInContext(`(${source})`, createContext({}));
+    expect(JSON.stringify(evaluated)).toBe(JSON.stringify(events));
+    expect(Object.keys(evaluated[texts.indexOf("__proto__")].data)).toEqual(["__proto__", "nested"]);
+  });
+
+  it("escapes one very long string without a regex stack overflow", () => {
+    const data = "\u0001".repeat(2 * 1024 * 1024);
+    const source = /var events = (.*);\n/.exec(frozenClientSource("build", [{ id: 1, data }], 0))![1]!;
+    expect(runInContext(`(${source})`, createContext({}))[0].data).toBe(data);
   });
 
   it("adds no handler or element and runs no event data wherever the block lands", () => {

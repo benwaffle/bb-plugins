@@ -46,26 +46,48 @@ describe("inlineClient", () => {
   });
 });
 
+/** Milliseconds `run` takes, the fastest of three tries, so a busy machine skews it less. */
+function fastest(run: () => void): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 3; i += 1) {
+    const started = performance.now();
+    run();
+    best = Math.min(best, performance.now() - started);
+  }
+  return best;
+}
+
+/**
+ * Expect scanning to grow linearly with the input: four times the input may
+ * take up to eight times as long, where a quadratic scan would take sixteen.
+ * A ratio, unlike a fixed budget, holds on a loaded machine.
+ */
+function expectLinear(label: string, make: (n: number) => string, n: number, maxLength?: number): void {
+  const small = make(n);
+  const large = make(4 * n);
+  const smallTime = fastest(() => inlineClient(small, "build", "x()", maxLength));
+  const largeTime = fastest(() => inlineClient(large, "build", "x()", maxLength));
+  expect(largeTime, label).toBeLessThan(8 * Math.max(smallTime, 2));
+}
+
 describe("inlineClient on hostile pages", () => {
   it("stays linear on unclosed and repeated start tags", () => {
-    const inputs = [
-      "<script ".repeat(48_000),
-      '<script src="'.repeat(30_000),
-      `<script>${"<script ".repeat(40_000)}`,
-      `${"<!--".repeat(60_000)}`,
-      `<script data-bb-live="build">${"a".repeat(1_000_000)}`,
-      `${'<script src="build.live.js">'.repeat(20_000)}`,
-      "<a b=x ".repeat(150_000),
-      "<a =".repeat(250_000),
-      `<svg>${"<g>".repeat(300_000)}`,
-      `<script><!--${"<script>".repeat(120_000)}`,
-      "<select>".repeat(120_000),
+    const inputs: [string, (n: number) => string, number][] = [
+      ["<script ", (n) => "<script ".repeat(n), 12_000],
+      ['<script src="', (n) => '<script src="'.repeat(n), 8_000],
+      ["<script> then <script ", (n) => `<script>${"<script ".repeat(n)}`, 10_000],
+      ["<!--", (n) => "<!--".repeat(n), 15_000],
+      ["unclosed block", (n) => `<script data-bb-live="build">${"a".repeat(n)}`, 250_000],
+      ["unclosed src tags", (n) => '<script src="build.live.js">'.repeat(n), 5_000],
+      ["<a b=x ", (n) => "<a b=x ".repeat(n), 40_000],
+      ["<a =", (n) => "<a =".repeat(n), 60_000],
+      ["<svg> then <g>", (n) => `<svg>${"<g>".repeat(n)}`, 75_000],
+      ["double-escaped script", (n) => `<script><!--${"<script>".repeat(n)}`, 30_000],
+      ["<select>", (n) => "<select>".repeat(n), 30_000],
+      ["<!--a-->", (n) => `${"<!--a-->".repeat(n)}<script src="build.live.js"></script>`, 30_000],
+      ["<!--a--!>", (n) => `${"<!--a--!>".repeat(n)}<script src="build.live.js"></script>`, 30_000],
     ];
-    for (const html of inputs) {
-      const started = performance.now();
-      inlineClient(html, "build", "x()");
-      expect(performance.now() - started).toBeLessThan(250);
-    }
+    for (const [label, make, n] of inputs) expectLinear(label, make, n);
   });
 
   it("ignores markers inside comments and inside other scripts", () => {
@@ -81,11 +103,15 @@ describe("inlineClient on hostile pages", () => {
   });
 
   it("stops before building an oversized page", () => {
-    const html = '<script data-bb-live="build"></script>'.repeat(138_000);
-    const started = performance.now();
+    const page = (n: number) => '<script data-bb-live="build"></script>'.repeat(n);
+    const html = page(138_000);
     const result = inlineClient(html, "build", "x".repeat(2_000), 5 * 1024 * 1024);
-    expect(performance.now() - started).toBeLessThan(100);
     expect(result).toEqual({ html, blocks: 0, tooLarge: true, frameset: false, stopped: null });
+    // The scan stops where the output passes the cap, so a page four times longer takes about as long.
+    const client = "x".repeat(2_000);
+    const smallTime = fastest(() => inlineClient(page(138_000), "build", client, 5 * 1024 * 1024));
+    const largeTime = fastest(() => inlineClient(page(552_000), "build", client, 5 * 1024 * 1024));
+    expect(largeTime).toBeLessThan(3 * Math.max(smallTime, 10));
   });
 
   it("skips raw-text elements, quoted attributes, declarations and abrupt comments", () => {
@@ -112,14 +138,9 @@ describe("inlineClient on hostile pages", () => {
     expect(inlineClient(`<div title="a>b">${tag}</div>`, "build", "x()").blocks).toBe(1);
   });
 
-  it("stays linear on many short comments, in both closing forms", () => {
-    const tag = '<script src="build.live.js"></script>';
+  it("finds the script tag after many short comments, in both closing forms", () => {
     for (const comment of ["<!--a-->", "<!--a--!>"]) {
-      const html = comment.repeat(Math.ceil((1024 * 1024) / comment.length)) + tag;
-      const started = performance.now();
-      const { blocks } = inlineClient(html, "build", "x()");
-      expect(performance.now() - started, comment).toBeLessThan(250);
-      expect(blocks, comment).toBe(1);
+      expect(inlineClient(`${comment.repeat(1000)}<script src="build.live.js"></script>`, "build", "x()").blocks, comment).toBe(1);
     }
   });
 
