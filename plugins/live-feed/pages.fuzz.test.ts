@@ -1,3 +1,4 @@
+import { runInContext, createContext } from "node:vm";
 import { parse } from "parse5";
 import { describe, expect, it } from "vitest";
 import { frozenClientSource } from "./client.js";
@@ -30,6 +31,101 @@ function children(node: Node): Node[] {
 
 function textOf(node: Node): string {
   return (node.childNodes ?? []).map((child) => child.value ?? "").join("");
+}
+
+/**
+ * inline-vis wraps a page before the frame renders it: its head markup goes
+ * after the first `<head` start tag found outside comments, raw-text elements
+ * and templates, matched by pattern, so even one inside an attribute value.
+ * This mirrors `frameDocument` in bb's plugins/inline-vis/frame.ts.
+ */
+function frameDocument(html: string): string {
+  let scan = html.replace(
+    /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi,
+    (match) => " ".repeat(match.length),
+  );
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let at = 0;
+  for (const match of scan.matchAll(/<(\/?)template(?:\s[^>]*)?\/?>/gi)) {
+    if (!match[1]) {
+      if (depth++ === 0) start = match.index;
+    } else if (depth > 0 && --depth === 0) {
+      const end = match.index + match[0].length;
+      parts.push(scan.slice(at, start), " ".repeat(end - start));
+      at = end;
+    }
+  }
+  if (depth > 0) {
+    parts.push(scan.slice(at, start), " ".repeat(scan.length - start));
+    at = scan.length;
+  }
+  parts.push(scan.slice(at));
+  scan = parts.join("");
+  const markup = [
+    /<meta\s[^>]*charset/i.test(scan.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
+    /<meta\s[^>]*name\s*=\s*["']?viewport/i.test(scan) ? "" : '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    /<base\s/i.test(scan) ? "" : '<base href="https://bb.invalid/api/v1/threads/t/thread-storage/files/live/page.html">',
+    '<style id="bb-theme">:root { color-scheme: dark; }</style>',
+    "<script>window.bbFrame = true;</script>",
+  ].join("");
+  for (const pattern of [/<head(?:\s[^>]*)?>/i, /<html(?:\s[^>]*)?>/i]) {
+    const open = pattern.exec(scan);
+    if (open) {
+      const at = open.index + open[0].length;
+      const inserted = pattern.source.startsWith("<head") ? markup : `<head>${markup}</head>`;
+      return html.slice(0, at) + inserted + html.slice(at);
+    }
+  }
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  if (doctype) return `${html.slice(0, doctype[0].length)}<head>${markup}</head>${html.slice(doctype[0].length)}`;
+  return `<!doctype html><head>${markup}</head>${html}`;
+}
+
+/**
+ * Event data that tries every way out of where a misplaced block can land:
+ * attributes, markup, comments, strings and template literals. The script
+ * payloads end in `(function(){//` so that, if they escape, the rest of the
+ * client still parses as the body of that function and the script runs.
+ */
+const HOSTILE = [
+  `x' onfocus=flag=1 autofocus x='`,
+  `"><img src=x onerror=flag=1>`,
+  "</textarea></style></title><img src=x onerror=flag=1>",
+  "--><img src=x onerror=flag=1>",
+  "*/;flag=1;(function(){//",
+  "`;flag=1;(function(){//",
+  "${flag=1}`;(function(){//",
+  `";flag=1;(function(){//`,
+  "';flag=1;(function(){//",
+  "/;flag=1;(function(){//",
+  "\u2028;flag=1;(function(){//",
+];
+/** One frozen client per payload, so one payload cannot break the syntax another needs. */
+const FROZEN_CLIENTS = HOSTILE.map((data) => frozenClientSource("build", [{ id: 1, data: "ok" }, { id: 2, data }], 1));
+const FROZEN = frozenClientSource("build", HOSTILE.map((data, i) => ({ id: i + 1, data })), 1);
+const sandbox = createContext({ flag: 0 });
+
+/** Problems that event data in the frozen client causes once `html` is parsed: handlers, injected elements, or script that runs it. */
+function hostileEffects(html: string): string[] {
+  const problems: string[] = [];
+  const visit = (node: Node) => {
+    if (node.tagName === "img") problems.push("an injected <img>");
+    for (const attr of node.attrs ?? []) if (/^on/i.test(attr.name)) problems.push(`a ${attr.name} handler on <${node.tagName}>`);
+    if (node.tagName === "script" && node.namespaceURI === HTML_NS) {
+      sandbox.flag = 0;
+      try {
+        runInContext(textOf(node), sandbox, { timeout: 100 });
+      } catch {
+        // Syntax and reference errors are expected; only the flag matters.
+      }
+      if (sandbox.flag !== 0) problems.push("a script ran event data");
+    }
+    children(node).forEach(visit);
+  };
+  visit(parse(html) as unknown as Node);
+  return problems;
 }
 
 /** Problems with where parse5 puts the blocks `inlineClient` wrote into `html`, or an empty list. */
@@ -76,6 +172,8 @@ const PIECES = [
   "<noscript>", "</noscript>", "<noembed>", "<noframes>", "<plaintext>", "<template>", "</template>", "<table>", "<td>",
   "<select>", "</select>", "<option>", "<input>", "<svg>", "</svg>", "<math>", "</math>", "<foreignObject>", "</foreignObject>",
   "<desc>", "<mi>", "</mi>", "<g>", "</g>", "<frameset>", "</p>", "</br>", "</div>", '<script data-bb-live="build">old</script>',
+  "<col>", "<colgroup>", "<template>", "</template>", "<template/>", "<select><template>", "<head>", '<p title="<head>" x="',
+  "<script>/*", "*/</script>", "<script>`", "`</script>",
   "<script:x>", "<style_x>", `<a${"x".repeat(40)}`, "<xİ>", "<SCRIPT ", "src=build.live.js", "></script>",
 ];
 
@@ -105,6 +203,8 @@ describe("inlineClient against an HTML parser", () => {
       `<math><mi><textarea>${MARKER}</textarea></mi></math>`,
       `<script><!--<script></script>${MARKER}</script>-->`,
       `<select><style>${MARKER}</style></select>`,
+      `<template><col>${MARKER}`,
+      `<select><template></select></template><style><input title='</style>${MARKER}'>`,
     ]) {
       expect(misplacements(html), JSON.stringify(html)).toEqual([]);
     }
@@ -123,6 +223,17 @@ describe("inlineClient against an HTML parser", () => {
     }
   });
 
+  it("lets event data do nothing, before and after inline-vis frames the page, for random pages", () => {
+    const next = random(59);
+    for (let i = 0; i < 10_000; i += 1) {
+      const out = inlineClient(generate(next), "build", FROZEN_CLIENTS[i % FROZEN_CLIENTS.length]!).html;
+      for (const html of [out, frameDocument(out)]) {
+        const problems = hostileEffects(html);
+        if (problems.length > 0) expect.fail(`case ${i}: ${JSON.stringify(html)}: ${problems.join("; ")}`);
+      }
+    }
+  });
+
   it("places every block where parse5 reads a script, for random pages", () => {
     const next = random(56);
     for (let i = 0; i < 30_000; i += 1) {
@@ -134,25 +245,34 @@ describe("inlineClient against an HTML parser", () => {
 });
 
 describe("frozen client in the wrong place", () => {
-  const hostile = [`x' onfocus=alert(1) autofocus x='`, `"><img src=x onerror=alert(1)>`, "</textarea><img src=x onerror=alert(1)>", "--><img src=x onerror=alert(1)>"];
-  const client = frozenClientSource("build", hostile.map((data, i) => ({ id: i + 1, data })), 1);
-
-  it("contains no single quote, no comment end and no end tag of its own", () => {
-    expect(client).not.toMatch(/'|-->|--!>|<\//);
+  it("contains no single quote, backtick, comment end or end tag of its own", () => {
+    expect(FROZEN).not.toMatch(/'|`|-->|--!>|<\//);
   });
 
-  it("adds no handler or element wherever the block lands", () => {
-    const block = `<script data-bb-live="build">\n${client}\n</script>`;
-    for (const context of ["<div title='@'>", '<div title="@">', "<div title=@>", "<div @>", "<textarea>@</textarea>", "<style>@</style>", "<!--@-->", "<svg>@</svg>", "<title>@</title>"]) {
-      const tree = parse(context.replace("@", () => block)) as unknown as Node;
-      const elements: string[] = [];
-      const visit = (node: Node) => {
-        if (node.tagName) elements.push(node.tagName);
-        for (const attr of node.attrs ?? []) expect(attr.name, context).not.toMatch(/^on/);
-        children(node).forEach(visit);
-      };
-      visit(tree);
-      expect(elements, context).not.toContain("img");
+  it("escapes event data losslessly", () => {
+    const events = [...HOSTILE, "a\\\"b\\", "\\\\\"", "\ud800", "\\u003c"].map((data, i) => ({ id: i, data }));
+    const json = /var events = (.*);\n/.exec(frozenClientSource("build", events, 0))![1]!;
+    expect(JSON.parse(json)).toEqual(events);
+  });
+
+  it("adds no handler or element and runs no event data wherever the block lands", () => {
+    const contexts = [
+      "<div title='@'>", '<div title="@">', "<div title=@>", "<div @>", "<textarea>@</textarea>", "<style>@</style>", "<!--@-->",
+      "<svg>@</svg>", "<title>@</title>", "<script>/* @ */</script>", "<script>x = `@`;</script>", "<script>// @\n</script>",
+      '<script>x = "@";</script>', "<script>x = '@';</script>", "<script>x = /@/;</script>",
+      '<p title="<head>" x="<script>/*">@',
+    ];
+    for (const client of FROZEN_CLIENTS) {
+      const block = `<script data-bb-live="build">\n${client}\n</script>`;
+      for (const context of contexts) {
+        const html = context.replace("@", () => block);
+        for (const page of [html, frameDocument(html)]) expect(hostileEffects(page), page.slice(0, 120)).toEqual([]);
+      }
+    }
+    // The reviewed page: inlined through the scanner, then framed.
+    for (const client of FROZEN_CLIENTS) {
+      const out = inlineClient(`<p title="<head>" x="<script>/*">${MARKER}`, "build", client).html;
+      expect(hostileEffects(frameDocument(out))).toEqual([]);
     }
   });
 });

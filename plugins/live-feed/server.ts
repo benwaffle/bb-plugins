@@ -215,11 +215,12 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
         const [name, ...extra] = rest;
         if (name === undefined || extra.length > 0) return fail("usage: bb live page <run>", 2);
         const run = requireRunName(name);
-        const pages = await feeds.inlinePages(thread, run);
-        if (pages.length === 0) {
-          return ok(`no page in live/ includes ${run}.live.js or already has its current client`);
-        }
-        return ok(`put ${run}'s client inline in ${pages.join(", ")}`);
+        const { pages, notes } = await feeds.inlinePages(thread, run);
+        const summary =
+          pages.length > 0
+            ? `put ${run}'s client inline in ${pages.join(", ")}`
+            : `no page in live/ needed ${run}'s client inlined: none includes ${run}.live.js, or each already has its current client`;
+        return ok([summary, ...notes.map(({ page, note }) => `${page}: ${note}`)].join("\n"));
       }
       case "send": {
         const [name, ...values] = rest;

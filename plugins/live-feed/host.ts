@@ -285,7 +285,7 @@ export function createHostEntry(options: HostEntryOptions = {}) {
           await handle.close();
         }
         await writeAtomically(paths.directory, paths.client, client);
-        const pages = await inlineIntoPages(paths.directory, run, client);
+        const { pages } = await inlineIntoPages(paths.directory, run, client);
         return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed), pages };
       },
 
@@ -310,15 +310,16 @@ export function createHostEntry(options: HostEntryOptions = {}) {
       async writeClient({ storageRoot, thread, run, client }, context) {
         const paths = await confine({ storageRoot, thread, run }, context);
         await writeAtomically(paths.directory, paths.client, client);
-        return { written: true, pages: await inlineIntoPages(paths.directory, run, client) };
+        const { pages } = await inlineIntoPages(paths.directory, run, client);
+        return { written: true, pages };
       },
 
       async inlinePages({ storageRoot, thread, run }, context) {
         const paths = await confine({ storageRoot, thread, run }, context);
         await requirePlainDirectory(paths.directory);
         const client = await readClient(paths.client);
-        if (client === null) return { client: false, pages: [] };
-        return { client: true, pages: await inlineIntoPages(paths.directory, run, client) };
+        if (client === null) return { client: false, pages: [], notes: [] };
+        return { client: true, ...(await inlineIntoPages(paths.directory, run, client)) };
       },
 
       async read({ storageRoot, thread, run, cursor, skipThrough, maxEvents }, context) {

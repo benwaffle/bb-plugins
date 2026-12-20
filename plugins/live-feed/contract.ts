@@ -54,7 +54,14 @@ export const hostContract = defineRpcContract({
   /** Inline the run's current client into the pages in live/ that include it. */
   inlinePages: {
     input: z.object(runTarget).strict(),
-    output: z.object({ client: z.boolean(), pages: z.array(z.string()) }).strict(),
+    output: z
+      .object({
+        client: z.boolean(),
+        pages: z.array(z.string()),
+        /** Pages that mention the run but were left alone or only partly inlined, with the reason. */
+        notes: z.array(z.object({ page: z.string(), note: z.string() }).strict()),
+      })
+      .strict(),
   },
   read: {
     input: z

@@ -85,7 +85,7 @@ describe("inlineClient on hostile pages", () => {
     const started = performance.now();
     const result = inlineClient(html, "build", "x".repeat(2_000), 5 * 1024 * 1024);
     expect(performance.now() - started).toBeLessThan(100);
-    expect(result).toEqual({ html, blocks: 0, tooLarge: true });
+    expect(result).toEqual({ html, blocks: 0, tooLarge: true, frameset: false, stopped: null });
   });
 
   it("skips raw-text elements, quoted attributes, declarations and abrupt comments", () => {
@@ -166,15 +166,31 @@ describe("inlineIntoPages", () => {
     await writeFile(join(directory, "z.html"), '<script src="build.live.js"></script>', { mode: 0o644 });
     await expect(readClient(join(directory, "build.live.js"))).rejects.toThrow(/not a regular file/);
     expect(await readClient(join(directory, "missing.live.js"))).toBeNull();
-    expect(await inlineIntoPages(directory, "build", "x()")).toEqual(["z.html"]);
+    expect((await inlineIntoPages(directory, "build", "x()")).pages).toEqual(["z.html"]);
     expect((await lstat(join(directory, "z.html"))).mode & 0o777).toBe(0o600);
     await chmod(join(directory, "locked.html"), 0o600);
   }, 5000);
 
+  it("says why a page that mentions the run was left alone or only partly inlined", async () => {
+    const tag = '<script src="build.live.js"></script>';
+    await writeFile(join(directory, "a-frameset.html"), `${tag}<frameset></frameset>`);
+    await writeFile(join(directory, "b-partial.html"), `${tag}\n<plaintext>${tag}`);
+    await writeFile(join(directory, "c-hidden.html"), `<!-- ${tag} -->`);
+    await writeFile(join(directory, "d-template.html"), `<template><col>${tag}</template>`);
+    const { pages, notes } = await inlineIntoPages(directory, "build", "x()");
+    expect(pages).toEqual(["b-partial.html"]);
+    expect(notes).toEqual([
+      { page: "a-frameset.html", note: "has a <frameset>, which can drop the body before it" },
+      { page: "b-partial.html", note: "stopped early (<plaintext>, at line 2); no script tag after that point was inlined" },
+      { page: "c-hidden.html", note: 'has no <script src="build.live.js"></script> that HTML would run' },
+      { page: "d-template.html", note: "stopped early (<col> inside <template>, at line 1); no script tag after that point was inlined" },
+    ]);
+  });
+
   it("does not open pages that never mention the run", async () => {
     await writeFile(join(directory, "big.html"), "<script ".repeat(600_000));
     const started = performance.now();
-    expect(await inlineIntoPages(directory, "build", "x()")).toEqual([]);
+    expect(await inlineIntoPages(directory, "build", "x()")).toEqual({ pages: [], notes: [] });
     expect(performance.now() - started).toBeLessThan(500);
   });
 });

@@ -3,6 +3,7 @@ import { frozenClientSource, frozenJson, liveClientSource, type FrozenEvent } fr
 import { START_OF_FEED, type FeedCursor, type FeedEvent } from "./feed.js";
 import { hashKey, keyMatches, mintKey } from "./keys.js";
 import { controlFrame, eventFrame, openSseStream, type SseStream } from "./sse.js";
+import type { InlinedPages } from "./pages.js";
 
 /** Events a newly connected page can replay; older events are summarized. */
 export const REPLAY_MAX_EVENTS = 10_000;
@@ -52,7 +53,7 @@ export interface HostOps {
   ): Promise<{ created: boolean; lines: number; pages: string[] }>;
   append(record: RunRecord, lines: string[]): Promise<void>;
   writeClient(record: RunRecord, client: string): Promise<void>;
-  inlinePages(record: RunRecord): Promise<{ client: boolean; pages: string[] }>;
+  inlinePages(record: RunRecord): Promise<{ client: boolean } & InlinedPages>;
   read(record: RunRecord, args: { cursor: FeedCursor; skipThrough: number; maxEvents: number }): Promise<FeedRead>;
   watch(record: RunRecord, args: { watchId: string; cursor: FeedCursor }): Promise<void>;
   unwatch(record: RunRecord, watchId: string): Promise<void>;
@@ -163,11 +164,11 @@ export class LiveFeeds {
   }
 
   /** Inline the run's client, live or frozen, into the pages in live/ that include it. */
-  async inlinePages(thread: string, run: string): Promise<string[]> {
+  async inlinePages(thread: string, run: string): Promise<InlinedPages> {
     const record = await this.requireRecord(thread, run);
     const result = await this.options.host.inlinePages(record);
     if (!result.client) throw new Error(`run "${run}" has no client file; start it again with bb live init ${run}`);
-    return result.pages;
+    return { pages: result.pages, notes: result.notes };
   }
 
   async append(thread: string, run: string, lines: string[]): Promise<RunRecord> {
