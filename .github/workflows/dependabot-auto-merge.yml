@@ -1,9 +1,12 @@
 name: Dependabot auto-merge
 
-# Runs in the base branch context and never checks out PR code; it only
-# reads Dependabot's metadata and enables auto-merge, so the required CI
-# checks on main decide whether the PR actually lands.
-on: pull_request_target
+# GitHub blocks pull_request_target on public repositories unless an Actions
+# policy allows it, so this runs on pull_request. A Dependabot-triggered
+# pull_request run gets a read-only token by default; the permissions block
+# below raises it. The job never checks out PR code; it only reads
+# Dependabot's metadata and enables auto-merge, so the required CI checks on
+# main decide whether the PR actually lands.
+on: pull_request
 
 permissions:
   contents: write
@@ -43,7 +46,7 @@ jobs:
           && (steps.metadata.outputs.update-type == 'version-update:semver-minor'
           || steps.metadata.outputs.update-type == 'version-update:semver-patch'
           || steps.metadata.outputs.package-ecosystem == 'github_actions')
-        run: gh pr merge --auto --squash "$PR_URL"
+        run: gh pr merge --auto --rebase "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
