@@ -19,6 +19,7 @@ not add commits that have to be carried through every upstream sync.
 | `voice-whisper-local` | [plugins/voice-whisper-local](plugins/voice-whisper-local) | Transcribe voice input locally with whisper.cpp. |
 | `you-should-know` | [plugins/you-should-know](plugins/you-should-know) | After a long agent turn, a short note above the composer when there is something you would likely miss. |
 | `live-feed` | [plugins/live-feed](plugins/live-feed) | Live updates from any script to a page shown inline in chat: append JSON lines, and the page receives them as they are written. |
+| `quiet-orchestrator` | [plugins/quiet-orchestrator](plugins/quiet-orchestrator) | Quiet threads: the agent's work is hidden, and you see only your own messages and the ones it sends you, as markdown, decisions, status cards, or small HTML pages. |
 
 https://github.com/user-attachments/assets/1a4fdf5f-a094-4339-bda5-883a5ba6f86a
 

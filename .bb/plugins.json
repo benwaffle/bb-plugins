@@ -46,6 +46,10 @@
     {
       "name": "live-feed",
       "source": "./plugins/live-feed"
+    },
+    {
+      "name": "quiet-orchestrator",
+      "source": "./plugins/quiet-orchestrator"
     }
   ]
 }
