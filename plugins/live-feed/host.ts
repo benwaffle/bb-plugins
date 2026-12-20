@@ -10,6 +10,7 @@ import {
 import { hostContract, hostSignals, type HostSignals } from "./contract.js";
 import { openFeed, readFeed, START_OF_FEED, type FeedCursor } from "./feed.js";
 import { requireThreadStorageRoot, runPaths, type RunPaths } from "./names.js";
+import { inlineIntoPages, readClient } from "./pages.js";
 
 /** Most concurrent watches one host worker keeps, across every thread. */
 export const MAX_HOST_WATCHES = 64;
@@ -276,7 +277,8 @@ export function createHostEntry(options: HostEntryOptions = {}) {
         const handle = await open(paths.feed, flags, 0o600);
         await handle.close();
         await writeAtomically(paths.directory, paths.client, client);
-        return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed) };
+        const pages = await inlineIntoPages(paths.directory, run, client);
+        return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed), pages };
       },
 
       async append({ storageRoot, thread, run, lines }, context) {
@@ -294,7 +296,15 @@ export function createHostEntry(options: HostEntryOptions = {}) {
       async writeClient({ storageRoot, thread, run, client }, context) {
         const paths = await confine({ storageRoot, thread, run }, context);
         await writeAtomically(paths.directory, paths.client, client);
-        return { written: true };
+        return { written: true, pages: await inlineIntoPages(paths.directory, run, client) };
+      },
+
+      async inlinePages({ storageRoot, thread, run }, context) {
+        const paths = await confine({ storageRoot, thread, run }, context);
+        await requirePlainDirectory(paths.directory);
+        const client = await readClient(paths.client);
+        if (client === null) return { client: false, pages: [] };
+        return { client: true, pages: await inlineIntoPages(paths.directory, run, client) };
       },
 
       async read({ storageRoot, thread, run, cursor, skipThrough, maxEvents }, context) {

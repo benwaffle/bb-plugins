@@ -41,6 +41,19 @@ written, without polling, and works the same when bb runs on a remote machine.
    `--destructive`, `--brand`, ...) from inline-vis. `replay` is true for events
    recorded before the page connected, so skip animations for those.
 
+   Then put the client inline in the page:
+
+   ```sh
+   bb live page build
+   ```
+
+   It replaces `<script src="build.live.js"></script>` with the client itself.
+   bb's web app, bb connect and phones can't load a sibling script into an
+   inline page, so a page that skips this step stays on "connecting" there.
+   Edit the page with the inline block in place, or run `bb live page` again
+   after rewriting it. A later `bb live init` and the end of the run update
+   the inline copy for you.
+
 3. Show the page as its own block in your reply, before the long command
    starts, so the user can watch it from the beginning:
 
@@ -66,6 +79,10 @@ written, without polling, and works the same when bb runs on a remote machine.
 
    `bb live send build '{"pct":40}'` and `bb live done build` do the same from
    the CLI, at the cost of one command per event.
+
+5. When the command finishes, show the page again in your final reply, with
+   the same directive. bb folds the earlier one into the turn's work summary
+   once the turn ends, and the final reply is what the user sees.
 
 ## Rules
 

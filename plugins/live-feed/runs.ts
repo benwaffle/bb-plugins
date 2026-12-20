@@ -17,6 +17,8 @@ export const MAX_KEY_AGE_MS = 24 * 60 * 60_000;
 export const REVOKED_RECORD_TTL_MS = 3 * 24 * 60 * 60_000;
 /** Replay bytes kept per run, below the per-page queue limit in sse.ts. */
 export const REPLAY_MAX_BYTES = 8 * 1024 * 1024;
+/** The most event JSON a frozen client carries, so a page that inlines it stays under inline-vis's 5 MiB limit. */
+export const FROZEN_MAX_BYTES = 4 * 1024 * 1024;
 /** The most events one host read may return (the host contract's limit). */
 const HOST_READ_MAX_EVENTS = 10_000;
 const READ_BATCH = 5_000;
@@ -44,9 +46,13 @@ export interface FeedRead {
 
 /** The host operations a run needs, bound to the host that owns its storage. */
 export interface HostOps {
-  init(record: RunRecord, args: { reset: boolean; client: string }): Promise<{ created: boolean; lines: number }>;
+  init(
+    record: RunRecord,
+    args: { reset: boolean; client: string },
+  ): Promise<{ created: boolean; lines: number; pages: string[] }>;
   append(record: RunRecord, lines: string[]): Promise<void>;
   writeClient(record: RunRecord, client: string): Promise<void>;
+  inlinePages(record: RunRecord): Promise<{ client: boolean; pages: string[] }>;
   read(record: RunRecord, args: { cursor: FeedCursor; skipThrough: number; maxEvents: number }): Promise<FeedRead>;
   watch(record: RunRecord, args: { watchId: string; cursor: FeedCursor }): Promise<void>;
   unwatch(record: RunRecord, watchId: string): Promise<void>;
@@ -151,7 +157,15 @@ export class LiveFeeds {
     this.closeFeed(args.thread, args.run, "revoked");
     this.clearRevokeTimer(args.thread, args.run);
     await this.options.store.put(record);
-    return { record, created: result.created, lines: result.lines, previous: existing ?? null };
+    return { record, created: result.created, lines: result.lines, pages: result.pages, previous: existing ?? null };
+  }
+
+  /** Inline the run's client, live or frozen, into the pages in live/ that include it. */
+  async inlinePages(thread: string, run: string): Promise<string[]> {
+    const record = await this.requireRecord(thread, run);
+    const result = await this.options.host.inlinePages(record);
+    if (!result.client) throw new Error(`run "${run}" has no client file; start it again with bb live init ${run}`);
+    return result.pages;
   }
 
   async append(thread: string, run: string, lines: string[]): Promise<RunRecord> {
@@ -184,8 +198,9 @@ export class LiveFeeds {
     await this.options.store.put(revoked);
     this.closeFeed(thread, run, "revoked");
     try {
-      const { events, truncatedBefore } = await this.readAll(record);
-      await this.options.host.writeClient(record, frozenClientSource(run, events.map(toFrozen), truncatedBefore));
+      const { events } = await this.readAll(record);
+      const frozen = trimFrozen(events.map(toFrozen));
+      await this.options.host.writeClient(record, frozenClientSource(run, frozen, frozen[0]?.id ?? 0));
     } catch (error) {
       this.options.log.warn(`live-feed: could not freeze run ${run} (${reason}): ${message(error)}`);
     }
@@ -531,6 +546,19 @@ export function trimReplay(events: FeedEvent[]): FeedEvent[] {
     const event = events[start - 1]!;
     const size = "data" in event ? Buffer.byteLength(event.data) + 32 : 48;
     if (bytes + size > REPLAY_MAX_BYTES) break;
+    bytes += size;
+    start -= 1;
+  }
+  return start === 0 ? events : events.slice(start);
+}
+
+/** Keep the newest frozen events whose JSON fits in FROZEN_MAX_BYTES. */
+export function trimFrozen(events: FrozenEvent[]): FrozenEvent[] {
+  let bytes = 0;
+  let start = events.length;
+  while (start > 0) {
+    const size = Buffer.byteLength(JSON.stringify(events[start - 1])) + 1;
+    if (bytes + size > FROZEN_MAX_BYTES) break;
     bytes += size;
     start -= 1;
   }

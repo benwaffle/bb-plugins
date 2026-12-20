@@ -13,6 +13,9 @@ Send live updates from any script to a page shown inline in bb chat.
 Commands:
   init <run> [--reset]   Create a run: live/<run>.jsonl for events and live/<run>.live.js for the page.
                          --reset empties the feed and issues a new key.
+  page <run>             Put the run's client inline in each live/*.html that includes
+                         <run>.live.js. Run it after writing the page; later key changes
+                         and the frozen copy at the end of the run are inlined too.
   send <run> <json>...   Append one event per argument (a script can also append to the file).
   done <run> [<json>]    Append {"done":true}, merged with an optional JSON object.
   list                   List this thread's runs.
@@ -46,6 +49,7 @@ function hostOps(client: ReturnType<typeof createHostClient>): HostOps {
     writeClient: async (record, source) => {
       await client.call("writeClient", { ...target(record), client: source }, on(record));
     },
+    inlinePages: (record) => client.call("inlinePages", target(record), on(record)),
     read: (record, args) => client.call("read", { ...target(record), ...args }, on(record)),
     watch: async (record, args) => {
       await client.call("watch", { ...target(record), ...args }, on(record));
@@ -145,6 +149,7 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
     summary: "Send live updates from scripts to an inline page",
     commands: [
       { name: "init", summary: "Create or reset a run", usage: "bb live init <run> [--reset]" },
+      { name: "page", summary: "Put the run's client inline in its pages", usage: "bb live page <run>" },
       { name: "send", summary: "Append events to a run", usage: "bb live send <run> <json>..." },
       { name: "done", summary: "Mark a run finished", usage: "bb live done <run> [<json>]" },
       { name: "list", summary: "List this thread's runs", usage: "bb live list" },
@@ -175,7 +180,7 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
         if (names.length !== 1) return fail("usage: bb live init <run> [--reset]", 2);
         const run = requireRunName(names[0]);
         const storage = await bb.sdk.threads.storageLocation({ threadId: thread });
-        const { created, lines, previous } = await feeds.init({
+        const { created, lines, pages, previous } = await feeds.init({
           thread,
           run,
           hostId: storage.hostId,
@@ -195,14 +200,26 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
             "",
             `feed:   $BB_THREAD_STORAGE/${feed}   (append one JSON value per line; {"done":true} ends the run)`,
             `client: $BB_THREAD_STORAGE/${client}   (include it from a page in live/)`,
+            ...(pages.length > 0 ? [`pages updated with the new key: ${pages.join(", ")}`] : []),
             "",
-            "page:",
+            `page ($BB_THREAD_STORAGE/live/${run}.html):`,
             `  <script src="${run}.live.js"></script>`,
             "  <script>bbLive.subscribe({ onEvent(data, { id, replay }) { /* draw */ }, onDone(data) {} });</script>",
             "",
+            `then: bb live page ${run}   (puts the client inline so the page works in every bb client)`,
             `show it: ::inline-vis{source="thread-storage" file="live/${run}.html"}`,
           ].join("\n"),
         );
+      }
+      case "page": {
+        const [name, ...extra] = rest;
+        if (name === undefined || extra.length > 0) return fail("usage: bb live page <run>", 2);
+        const run = requireRunName(name);
+        const pages = await feeds.inlinePages(thread, run);
+        if (pages.length === 0) {
+          return ok(`no page in live/ includes ${run}.live.js or already has its current client`);
+        }
+        return ok(`put ${run}'s client inline in ${pages.join(", ")}`);
       }
       case "send": {
         const [name, ...values] = rest;

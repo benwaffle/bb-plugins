@@ -3,7 +3,7 @@ import { frozenClientSource, liveClientSource } from "./client.js";
 import { hashKey, keyMatches, mintKey } from "./keys.js";
 import { isRunName, relativeRunFile, requireRunName, runPaths } from "./names.js";
 import { controlFrame, eventFrame, openSseStream } from "./sse.js";
-import { REPLAY_MAX_BYTES, trimReplay } from "./runs.js";
+import { FROZEN_MAX_BYTES, REPLAY_MAX_BYTES, trimFrozen, trimReplay } from "./runs.js";
 
 describe("run names", () => {
   it("accepts lowercase letters, digits and dashes up to 64 characters", () => {
@@ -67,6 +67,37 @@ describe("client source", () => {
     expect(() => new Function(source)).not.toThrow();
   });
 
+  it("connects to the bb that served the page, even when inline-vis embeds the script", () => {
+    const source = liveClientSource({ streamPath: "/api/v1/plugins/live-feed/http/stream", thread: "thr_1", run: "build", key: "k" });
+    const connect = (src: string, baseURI: string) => {
+      const opened: string[] = [];
+      const statuses: string[] = [];
+      class FakeEventSource {
+        static CLOSED = 2;
+        readyState = 0;
+        constructor(url: string) {
+          opened.push(url);
+        }
+        addEventListener() {}
+        close() {}
+      }
+      const window: { bbLive?: { subscribe(handlers: object): unknown } } = {};
+      new Function("window", "document", "EventSource", source)(window, { currentScript: { src }, baseURI }, FakeEventSource);
+      window.bbLive!.subscribe({ onStatus: (status: string) => statuses.push(status) });
+      return { opened, statuses };
+    };
+    const served = "https://box.example.test:8443/api/v1/thread-storage/thr_1/live/build.html";
+    expect(connect("https://box.example.test:8443/api/v1/thread-storage/thr_1/live/build.live.js", "about:srcdoc").opened[0]).toBe(
+      "https://box.example.test:8443/api/v1/plugins/live-feed/http/stream?thread=thr_1&run=build&key=k",
+    );
+    expect(connect("data:text/javascript;base64,AAAA", served).opened[0]).toBe(
+      "https://box.example.test:8443/api/v1/plugins/live-feed/http/stream?thread=thr_1&run=build&key=k",
+    );
+    const nowhere = connect("data:text/javascript;base64,AAAA", "about:srcdoc");
+    expect(nowhere.opened).toEqual([]);
+    expect(nowhere.statuses).toEqual(["connecting", "unavailable"]);
+  });
+
   it("freezes events inline without any network access", () => {
     const source = frozenClientSource("build", [{ id: 1, data: { msg: "</script>" } }, { id: 2, data: { done: true }, done: true }], 1);
     expect(source).not.toContain("EventSource");
@@ -119,6 +150,13 @@ describe("replay budget", () => {
     expect(kept.at(-1)!.id).toBe(300);
     expect(kept.length).toBeLessThan(300);
     expect(kept.reduce((sum, event) => sum + ("data" in event ? event.data.length : 0), 0)).toBeLessThanOrEqual(REPLAY_MAX_BYTES);
+  });
+
+  it("keeps a frozen page under inline-vis's 5 MiB limit", () => {
+    const events = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, data: "€".repeat(30_000) }));
+    const kept = trimFrozen(events);
+    expect(kept.at(-1)!.id).toBe(100);
+    expect(Buffer.byteLength(JSON.stringify(kept))).toBeLessThanOrEqual(FROZEN_MAX_BYTES);
   });
 
   it("counts UTF-8 bytes, not characters", () => {

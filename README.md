@@ -22,7 +22,7 @@ not add commits that have to be carried through every upstream sync.
 
 ![live-feed: a test run's progress filling in on a page inline in bb chat as the runner appends JSON lines](plugins/live-feed/media/demo.gif)
 
-`live-feed` in action ([MP4](plugins/live-feed/media/demo.mp4)): a test runner appends a JSON line per result, and a page shown inline in the chat fills in as each line is written.
+`live-feed` in action: a test runner appends a JSON line per result, and a page shown inline in the chat fills in as each line is written.
 
 Install one at a time, naming the entry from `.bb/plugins.json`:
 
