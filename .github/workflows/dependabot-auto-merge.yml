@@ -4,26 +4,35 @@ name: Dependabot auto-merge
 # policy allows it, so this runs on pull_request. A Dependabot-triggered
 # pull_request run gets a read-only token by default; the permissions block
 # below raises it. The job never checks out PR code; it only reads
-# Dependabot's metadata and enables auto-merge, so the required CI checks on
-# main decide whether the PR actually lands.
+# Dependabot's metadata and alerts and enables auto-merge, so the required CI
+# checks on main decide whether the PR actually lands.
+#
+# Policy:
+# - Security updates auto-merge at any semver level, bb SDK packages included.
+# - Version updates auto-merge for patch and minor bumps. npm majors and any
+#   bb SDK package are left for a human. GitHub Actions updates auto-merge.
 on: pull_request
 
 permissions:
   contents: write
   pull-requests: write
+  # Lists Dependabot alerts to recognise a security update.
+  vulnerability-alerts: read
 
 jobs:
   auto-merge:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
+      # Fails unless the PR was opened by Dependabot and holds only
+      # Dependabot's commits, so nothing else is ever auto-merged.
       - id: metadata
         uses: dependabot/fetch-metadata@v3
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # The bb SDK packages are 0.x, where any bump can break plugins against
-      # the running bb, so a PR that touches one is always left for a human.
+      # the running bb, so a version update that touches one is held.
       - id: bb-sdk
         name: Check for bb SDK packages
         env:
@@ -39,13 +48,66 @@ jobs:
           done
           echo "hold=$hold" >> "$GITHUB_OUTPUT"
 
-      # npm majors are left for a human; GitHub Actions majors auto-merge.
+      - id: version-policy
+        name: Check the version update policy
+        env:
+          HOLD: ${{ steps.bb-sdk.outputs.hold }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+        run: |
+          eligible=false
+          if [ "$HOLD" != true ]; then
+            case "$UPDATE_TYPE" in
+              version-update:semver-minor|version-update:semver-patch) eligible=true ;;
+            esac
+            if [ "$ECOSYSTEM" = github_actions ]; then eligible=true; fi
+          fi
+          echo "eligible=$eligible" >> "$GITHUB_OUTPUT"
+
+      # fetch-metadata has no security-update output, and its alert-lookup
+      # needs a PAT or App token, so read the alerts with this job's token.
+      # A PR counts as a security update when it raises a package with an
+      # open alert to at least that alert's first patched version. This runs
+      # only when the version policy would hold the PR, and fails if the
+      # alerts cannot be read rather than silently holding a security fix.
+      - id: security
+        name: Check for a security update
+        if: steps.version-policy.outputs.eligible != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          UPDATED: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          case "$ECOSYSTEM" in
+            npm_and_yarn) ecosystem=npm ;;
+            github_actions) ecosystem=actions ;;
+            *) ecosystem="$ECOSYSTEM" ;;
+          esac
+          alerts=$(gh api --paginate \
+            "repos/$REPO/dependabot/alerts?state=open&ecosystem=$ecosystem&per_page=100" \
+            --jq '.[] | select(.security_vulnerability.first_patched_version != null)
+              | [.dependency.package.name,
+                 .security_vulnerability.first_patched_version.identifier,
+                 .security_advisory.ghsa_id]
+              | @tsv')
+          security=false
+          while IFS=$'\t' read -r name version; do
+            while IFS=$'\t' read -r alert_name patched ghsa; do
+              [ -n "$alert_name" ] && [ "$alert_name" = "$name" ] || continue
+              lowest=$(printf '%s\n%s\n' "$patched" "${version#v}" | sort -V | head -n 1)
+              if [ "$lowest" = "$patched" ]; then
+                echo "$name $version fixes $ghsa (patched in $patched)"
+                security=true
+              fi
+            done <<< "$alerts"
+          done < <(jq -r '.[] | [.dependencyName, .newVersion] | @tsv' <<< "$UPDATED")
+          echo "security=$security" >> "$GITHUB_OUTPUT"
+
       - name: Enable auto-merge
         if: >-
-          steps.bb-sdk.outputs.hold != 'true'
-          && (steps.metadata.outputs.update-type == 'version-update:semver-minor'
-          || steps.metadata.outputs.update-type == 'version-update:semver-patch'
-          || steps.metadata.outputs.package-ecosystem == 'github_actions')
+          steps.version-policy.outputs.eligible == 'true'
+          || steps.security.outputs.security == 'true'
         run: gh pr merge --auto --rebase "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
