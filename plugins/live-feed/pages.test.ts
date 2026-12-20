@@ -107,6 +107,39 @@ describe("inlineClient on hostile pages", () => {
     expect(inlineClient(`<div title="a>b">${tag}</div>`, "build", "x()").blocks).toBe(1);
   });
 
+  it("stays linear on many short comments, in both closing forms", () => {
+    const tag = '<script src="build.live.js"></script>';
+    for (const comment of ["<!--a-->", "<!--a--!>"]) {
+      const html = comment.repeat(Math.ceil((1024 * 1024) / comment.length)) + tag;
+      const started = performance.now();
+      const { blocks } = inlineClient(html, "build", "x()");
+      expect(performance.now() - started, comment).toBeLessThan(250);
+      expect(blocks, comment).toBe(1);
+    }
+  });
+
+  it("treats only tab, newline, form feed, carriage return and space as whitespace", () => {
+    const tag = '<script src="build.live.js"></script>';
+    for (const space of ["\v", "\u00a0", "\ufeff"]) {
+      // `a=<space>'x` is an unquoted value, so the marker sits inside the later single-quoted title.
+      expect(inlineClient(`<div a=${space}'x><p title='>${tag}'>`, "build", "x()").blocks, JSON.stringify(space)).toBe(0);
+      // `</style<space>>` does not close the style element.
+      expect(inlineClient(`<style></style${space}>${tag}</style>`, "build", "x()").blocks, JSON.stringify(space)).toBe(0);
+    }
+  });
+
+  it("reads tag names the way HTML does", () => {
+    const tag = '<script src="build.live.js"></script>';
+    for (const html of [
+      `<script:x><textarea></script>${tag}</textarea>`,
+      `<style_x><textarea></style>${tag}</textarea>`,
+      `<title.x><textarea></title>${tag}</textarea>`,
+    ]) {
+      expect(inlineClient(html, "build", "x()").blocks, html).toBe(0);
+    }
+    expect(inlineClient(`<script:x>${tag}`, "build", "x()").blocks).toBe(1);
+  });
+
   it("leaves a src tag with a body alone", () => {
     expect(inlineClient('<script src="build.live.js">alert(1)</script>', "build", "x()").blocks).toBe(0);
   });

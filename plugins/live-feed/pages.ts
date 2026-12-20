@@ -27,6 +27,13 @@ const PAGE_EXTENSIONS = new Set([".html", ".htm"]);
 const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 /** Make script text safe to place between `<script>` and `</script>`. */
+/** The characters HTML treats as whitespace inside tags (not JS `\s`, which also matches VT, NBSP and U+FEFF). */
+const HTML_SPACE = "\t\n\f\r ";
+
+function isHtmlSpace(char: string): boolean {
+  return char !== "" && HTML_SPACE.includes(char);
+}
+
 function scriptText(source: string): string {
   return source.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 }
@@ -34,7 +41,7 @@ function scriptText(source: string): string {
 /** Attribute values of one start tag's attribute text, keyed by lowercase name. */
 function attributes(text: string): Map<string, string> {
   const found = new Map<string, string>();
-  const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  const pattern = /([^\t\n\f\r "'<>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r "'=<>`]+)))?/g;
   for (const match of text.matchAll(pattern)) {
     const name = match[1]!.toLowerCase();
     if (!found.has(name)) found.set(name, match[2] ?? match[3] ?? match[4] ?? "");
@@ -48,14 +55,18 @@ function attributes(text: string): Map<string, string> {
  */
 const RAW_TEXT_ELEMENTS = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
 
-/** Index of the next `</name` (any case) ending in whitespace, `/` or `>` at or after `from`, or -1. */
+/** Index of the next `</name` (any case) ending in HTML whitespace, `/` or `>` at or after `from`, or -1. */
 function closingTag(html: string, name: string, from: number): number {
   for (let at = html.indexOf("</", from); at !== -1; at = html.indexOf("</", at + 2)) {
-    if (html.slice(at + 2, at + 2 + name.length).toLowerCase() === name && /[\s/>]/.test(html.charAt(at + 2 + name.length))) {
+    if (html.slice(at + 2, at + 2 + name.length).toLowerCase() === name && isTagNameEnd(html.charAt(at + 2 + name.length))) {
       return at;
     }
   }
   return -1;
+}
+
+function isTagNameEnd(char: string): boolean {
+  return char === "/" || char === ">" || isHtmlSpace(char);
 }
 
 /**
@@ -79,7 +90,7 @@ function startTagEnd(html: string, from: number): number {
       afterEquals = false;
       continue;
     }
-    if (!/\s/.test(char)) afterEquals = false;
+    if (!isHtmlSpace(char)) afterEquals = false;
   }
   return -1;
 }
@@ -88,10 +99,11 @@ function startTagEnd(html: string, from: number): number {
 function commentEnd(html: string, at: number): number {
   if (html.startsWith(">", at + 4)) return at + 5;
   if (html.startsWith("->", at + 4)) return at + 6;
-  const ends = [html.indexOf("-->", at + 4), html.indexOf("--!>", at + 4)].filter((end) => end !== -1);
-  if (ends.length === 0) return -1;
-  const end = Math.min(...ends);
-  return end + (html.startsWith("--!>", end) ? 4 : 3);
+  for (let dashes = html.indexOf("--", at + 4); dashes !== -1; dashes = html.indexOf("--", dashes + 1)) {
+    if (html.charAt(dashes + 2) === ">") return dashes + 3;
+    if (html.startsWith("!>", dashes + 2)) return dashes + 4;
+  }
+  return -1;
 }
 
 /** Whether `html` mentions the run's client at all; pages that do not are never parsed. */
@@ -139,7 +151,7 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
       at = html.indexOf("<", end + 1);
       continue;
     }
-    const name = /^[A-Za-z][A-Za-z0-9-]*/.exec(html.slice(at + 1, at + 33))?.[0]?.toLowerCase();
+    const name = /^[A-Za-z][^\t\n\f\r />]*/.exec(html.slice(at + 1, at + 33))?.[0]?.toLowerCase();
     if (name === undefined) {
       at = html.indexOf("<", at + 1);
       continue;
@@ -160,7 +172,7 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
       const src = attrs.get("src");
       const ours =
         attrs.get("data-bb-live") === run ||
-        ((src === `${run}.live.js` || src === `./${run}.live.js`) && html.slice(tagEnd + 1, close).trim() === "");
+        ((src === `${run}.live.js` || src === `./${run}.live.js`) && /^[\t\n\f\r ]*$/.test(html.slice(tagEnd + 1, close)));
       if (ours) {
         length += at - copied + block.length;
         if (length + (html.length - closeEnd - 1) > maxLength) return { html, blocks: 0, tooLarge: true };
