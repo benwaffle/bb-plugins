@@ -71,8 +71,11 @@ bb plugin config wallpaper set autoContrast false
   mtime.
 - **Legibility.** bb paints an opaque background on the thread's scroll area
   and composer footer. The plugin makes those transparent beside the text
-  column. It keeps the column, its footer, and wide Markdown tables on
-  `var(--background)`. These rules are the reading-surface rules from
+  column. It keeps the column, its footer, wide Markdown tables, and inline
+  pages (inline-vis frames) on `var(--background)`, so a page that makes its
+  own background transparent stays readable where it grows past the column.
+  A page that sets its own background keeps it. These rules are based on the
+  reading-surface rules from
   [aura](https://github.com/MateoCerquetella/bb-plugins/tree/main/plugins/aura).
   They are present only while a wallpaper is showing.
 - **Automatic text contrast.** On the New thread screen the pickers under the

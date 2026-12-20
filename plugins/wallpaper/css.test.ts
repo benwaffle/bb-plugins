@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMPOSER, NO_LAYERS, PANELS, PICKERS, RECENT, SECTIONS, contrastCss, dropHidden, isEmpty, showImage, wallpaperCss } from "./css.js";
+import { COMPOSER, INLINE_PAGE, NO_LAYERS, PANELS, PICKERS, RECENT, SECTIONS, contrastCss, dropHidden, isEmpty, showImage, wallpaperCss } from "./css.js";
 
 const A = "/api/v1/plugins/wallpaper/http/image?v=aaaaaaaaaaaaaaaa";
 const B = "/api/v1/plugins/wallpaper/http/image?v=bbbbbbbbbbbbbbbb";
@@ -57,6 +57,14 @@ describe("wallpaperCss", () => {
   it("writes an empty slot as no image", () => {
     const css = wallpaperCss({ slots: [A, null], front: 0 }, { dim: 20, blur: 0 });
     expect(css).toContain(`${PANELS}::after{background-image:none;opacity:0;}`);
+  });
+
+  it("puts inline page frames on the theme background, under the page", () => {
+    const css = wallpaperCss(layers, { dim: 0, blur: 0 });
+    expect(css).toContain(`${INLINE_PAGE}{background-color:var(--background);}`);
+    // The surface goes on the frame's wrapper, not the iframe, so a page that
+    // sets its own background still paints over it.
+    expect(INLINE_PAGE).not.toContain("iframe");
   });
 });
 
