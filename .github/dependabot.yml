@@ -15,8 +15,12 @@ updates:
     # Dependabot puts each dependency in the first group it matches, so
     # bb-sdk comes first. The bb SDK packages are 0.x, where a minor bump can
     # break plugins, so they get a PR of their own for every update type and
-    # never auto-merge. Other major updates match no group, so each one opens
-    # its own PR.
+    # their version updates never auto-merge. Other major updates match no
+    # group, so each one opens its own PR. Groups cover version updates only:
+    # each security update opens its own PR, outside the open PR limit, and
+    # auto-merges at any semver level once the required checks pass (see
+    # workflows/dependabot-auto-merge.yml). The ignore list below applies to
+    # security updates too.
     groups:
       bb-sdk:
         patterns: ["@get-bb/*", "bb-app"]
