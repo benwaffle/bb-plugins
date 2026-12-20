@@ -79,10 +79,11 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
   follows, and leaves pages with a `<frameset>` alone. A parse5-based fuzz
   test checks that every block lands where a parser reads a script, before
   and after inline-vis frames the page. `bb live page` names each page it
-  left alone or only partly inlined, with the reason. Frozen clients also
-  escape `<`, `>`, `&`, both quotes, backtick and `/` in event data, so even a
-  misplaced block cannot add markup, close an attribute, or end a script's
-  comment, string or template literal. The scan stops
+  left alone or only partly inlined, with the reason; `init` and `revoke`
+  print the same notes. Frozen clients also write every character of event
+  data other than ASCII letters, digits, space and `_.,:-` as a `\u` escape,
+  so even a misplaced block cannot add markup, close an attribute, or end or
+  interpolate into a script's comment, string or template literal. The scan stops
   once the result would pass 5 MiB. Pages that never mention the run are not
   parsed, named pipes and unreadable pages are skipped one by one, and a
   rewritten page is written with mode 0600 because it holds the key. Frozen

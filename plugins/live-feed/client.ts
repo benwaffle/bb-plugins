@@ -100,25 +100,28 @@ export function liveClientSource(config: LiveClientConfig): string {
 }
 
 /**
- * `value` as JSON whose strings carry `<`, `>`, `&`, both quote characters,
- * backtick, `/` and the JS line separators as `\u` escapes, so event data
- * cannot end a script, open a tag, close a quoted HTML attribute, or end a
- * JS comment, string or template literal wherever the client ends up in a
- * page.
+ * `value` as JSON in which every string character other than ASCII letters,
+ * digits, space and `_.,:-` is written as a `\u` escape. Event data then
+ * holds nothing that can end a script, open a tag, close an HTML attribute,
+ * or end or interpolate into a JS comment, string or template literal,
+ * wherever the client ends up in a page.
  */
 export function frozenJson(value: unknown): string {
-  return JSON.stringify(value).replace(JSON_STRING, (token) => `"${token.slice(1, -1).replace(UNSAFE_IN_STRING, unicodeEscape)}"`);
+  return JSON.stringify(value).replace(JSON_STRING, (token) => {
+    const text = JSON.parse(token) as string;
+    let escaped = "";
+    for (let at = 0; at < text.length; at += 1) {
+      const char = text[at]!;
+      escaped += PLAIN.test(char) ? char : `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
+    }
+    return `"${escaped}"`;
+  });
 }
 
 /** A JSON string token, quotes included. */
 const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
-/** Inside a JSON string, an escaped quote (`\"`, always preceded by an odd run of backslashes) or a character to escape. */
-const UNSAFE_IN_STRING = /\\"|[<>&'`/\u2028\u2029]/g;
-
-function unicodeEscape(match: string): string {
-  const code = match === '\\"' ? 0x22 : match.charCodeAt(0);
-  return `\\u${code.toString(16).padStart(4, "0")}`;
-}
+/** The characters frozenJson keeps as they are. */
+const PLAIN = /^[A-Za-z0-9 _.,:-]$/;
 
 export function frozenClientSource(run: string, events: readonly FrozenEvent[], truncatedBefore: number): string {
   return `// Written by the bb live-feed plugin when run "${run}" ended. The events

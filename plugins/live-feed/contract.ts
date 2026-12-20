@@ -35,12 +35,15 @@ const feedReadSchema = z
 
 const runTarget = { storageRoot, thread: z.string().regex(THREAD_ID_PATTERN), run: runName };
 
+/** Pages that mention the run but were left alone or only partly inlined, with the reason. */
+const pageNotes = z.array(z.object({ page: z.string(), note: z.string() }).strict());
+
 /** Methods the server calls on the host that owns the thread's storage. */
 export const hostContract = defineRpcContract({
   init: {
     input: z.object({ ...runTarget, reset: z.boolean(), client: z.string() }).strict(),
     output: z
-      .object({ created: z.boolean(), lines: z.number().int().nonnegative(), pages: z.array(z.string()) })
+      .object({ created: z.boolean(), lines: z.number().int().nonnegative(), pages: z.array(z.string()), notes: pageNotes })
       .strict(),
   },
   append: {
@@ -49,7 +52,7 @@ export const hostContract = defineRpcContract({
   },
   writeClient: {
     input: z.object({ ...runTarget, client: z.string() }).strict(),
-    output: z.object({ written: z.boolean(), pages: z.array(z.string()) }).strict(),
+    output: z.object({ written: z.boolean(), pages: z.array(z.string()), notes: pageNotes }).strict(),
   },
   /** Inline the run's current client into the pages in live/ that include it. */
   inlinePages: {
@@ -58,8 +61,7 @@ export const hostContract = defineRpcContract({
       .object({
         client: z.boolean(),
         pages: z.array(z.string()),
-        /** Pages that mention the run but were left alone or only partly inlined, with the reason. */
-        notes: z.array(z.object({ page: z.string(), note: z.string() }).strict()),
+        notes: pageNotes,
       })
       .strict(),
   },

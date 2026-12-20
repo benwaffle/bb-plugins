@@ -272,6 +272,12 @@ export interface Inlined {
   stopped: string | null;
 }
 
+/** A tag name as a note shows it: at most 32 characters, with control characters replaced. */
+function shown(name: string): string {
+  const clean = name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
+  return clean.length > 32 ? `${clean.slice(0, 32)}...` : clean;
+}
+
 function lineAt(html: string, at: number): number {
   let line = 1;
   for (let newline = html.indexOf("\n"); newline !== -1 && newline < at; newline = html.indexOf("\n", newline + 1)) line += 1;
@@ -358,7 +364,7 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
         else {
           const open = foreign.lastIndexOf(tag.name);
           if (open === -1) {
-            stop(`</${tag.name}> could close SVG or MathML content through an HTML element`);
+            stop(`</${shown(tag.name)}> could close SVG or MathML content through an HTML element`);
             break;
           }
           foreign.length = open;
@@ -384,7 +390,7 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
         (name === "font" && (tag.attributes.has("color") || tag.attributes.has("face") || tag.attributes.has("size")));
       const parent = foreign[foreign.length - 1]!;
       if (INTEGRATION_POINTS.has(parent)) {
-        stop(`<${name}> inside SVG or MathML <${parent}>, which reads HTML again`);
+        stop(`<${shown(name)}> inside SVG or MathML <${shown(parent)}>, which reads HTML again`);
         break;
       }
       if (!breaksOut) {
@@ -400,11 +406,11 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
       break;
     }
     if (inSelect && SELECT_AMBIGUOUS.has(name)) {
-      stop(`<${name}> inside <select>`);
+      stop(`<${shown(name)}> inside <select>`);
       break;
     }
     if (templates > 0 && (name === "col" || name === "colgroup")) {
-      stop(`<${name}> inside <template>`);
+      stop(`<${shown(name)}> inside <template>`);
       break;
     }
     // Counted even when self-closing, which HTML ignores for template.
@@ -422,12 +428,12 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
     }
     const close = name === "script" ? scriptEnd(html, tag.end + 1) : rawTextEnd(html, name, tag.end + 1);
     if (close === -1) {
-      stop(`the page ends inside <${name}>`);
+      stop(`the page ends inside <${shown(name)}>`);
       break;
     }
     const closeTag = readTag(html, close + 2);
     if (closeTag === null) {
-      stop(`the page ends inside </${name}>`);
+      stop(`the page ends inside </${shown(name)}>`);
       break;
     }
     if (name === "script") {
