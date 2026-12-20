@@ -35,7 +35,7 @@ function setup(args: {
       threads: {
         get: async () => thread as never,
         events: {
-          list: async (input: { beforeSeq?: string; types?: readonly string[] }) => {
+          list: async (input: { beforeSeq?: number | string; types?: readonly string[] }) => {
             const wanted = new Set(input.types ?? []);
             const before = input.beforeSeq === undefined ? Infinity : Number(input.beforeSeq);
             return [...events]
