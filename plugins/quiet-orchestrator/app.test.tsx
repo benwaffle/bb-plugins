@@ -2,8 +2,8 @@
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar } from "./app.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, newestScrollTop } from "./app.js";
 import type { Feed, UserMessage, rpcContract } from "./contract.js";
 
 afterEach(cleanup);
@@ -106,5 +106,139 @@ describe("QuietBar", () => {
 describe("PANE_CSS", () => {
   it("hides bb's timeline only in a pane showing the feed", () => {
     expect(PANE_CSS).toBe(`[${PANE_ATTRIBUTE}="feed"] [data-scroll-attached] > * { display: none !important; }`);
+  });
+});
+
+describe("newestScrollTop", () => {
+  it("scrolls to the end when the newest message fits in the view", () => {
+    expect(newestScrollTop({ scrollHeight: 2000, clientHeight: 700, newestTop: 1800 })).toBe(1300);
+  });
+
+  it("scrolls to the top of a newest message taller than the view, just below the fade", () => {
+    expect(newestScrollTop({ scrollHeight: 2000, clientHeight: 700, newestTop: 900 })).toBe(884);
+  });
+
+  it("stays at the top when the content is shorter than the view", () => {
+    expect(newestScrollTop({ scrollHeight: 500, clientHeight: 700, newestTop: 300 })).toBe(0);
+    expect(newestScrollTop({ scrollHeight: 500, clientHeight: 700, newestTop: null })).toBe(0);
+  });
+});
+
+describe("FeedView", () => {
+  /** Fakes the scroller's layout, which jsdom does not compute, and lets the test fire its resize observers. */
+  function renderFeed() {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const message: UserMessage = { id: "qm_1", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "Done." };
+    function TestFeed() {
+      const rpc = useRpc<typeof rpcContract>();
+      return <FeedView feed={{ threadId: "thr_1", quiet: true, entries: [{ type: "message", message }], truncated: false }} rpc={rpc} working={false} column={null} />;
+    }
+    const view = renderSlot({ component: TestFeed }, {});
+    const scroller = view.container.querySelector<HTMLElement>(".thread-scrollbar");
+    const entry = view.container.querySelector<HTMLElement>("[data-quiet-orchestrator-entry]");
+    if (scroller === null || entry === null) throw new Error("feed not rendered");
+    const layout = { scrollHeight: 1000, scrollTop: 500 };
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 500 });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => layout.scrollHeight });
+    Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => layout.scrollTop, set: (value: number) => (layout.scrollTop = value) });
+    // The newest message starts low in the content, so the end of the feed shows all of it.
+    entry.getBoundingClientRect = () => ({ top: layout.scrollHeight - 100 - layout.scrollTop }) as DOMRect;
+    const grow = (height: number) => {
+      layout.scrollHeight = height;
+      for (const observer of observers) observer();
+    };
+    return { scroller, layout, grow };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps following when a scroll it did not cause reports a stale position", () => {
+    // Early in a page's life, before any reader input could have happened.
+    vi.spyOn(performance, "now").mockReturnValue(5);
+    const { scroller, layout, grow } = renderFeed();
+    layout.scrollHeight = 1300;
+    fireEvent.scroll(scroller);
+    grow(1300);
+    expect(layout.scrollTop).toBe(800);
+  });
+
+  it("stops following once the reader scrolls up", () => {
+    const { scroller, layout, grow } = renderFeed();
+    fireEvent.wheel(scroller);
+    layout.scrollTop = 200;
+    fireEvent.scroll(scroller);
+    grow(1600);
+    expect(layout.scrollTop).toBe(200);
+  });
+});
+
+describe("QuietBar in a thread pane", () => {
+  /** Puts the slot inside a fake bb pane with the given parts. */
+  function paneWith(parts: { viewport: boolean; footer: boolean }) {
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    window.localStorage.clear();
+    const pane = document.createElement("div");
+    pane.setAttribute("data-split-pane-id", "pane_1");
+    const stage = document.createElement("div");
+    const column = document.createElement("div");
+    column.setAttribute("data-scroll-attached", "");
+    if (parts.viewport) {
+      const viewport = document.createElement("div");
+      viewport.setAttribute("data-page-scroll-viewport", "");
+      viewport.append(column);
+      stage.append(viewport);
+    } else stage.append(column);
+    if (parts.footer) {
+      const footer = document.createElement("div");
+      footer.setAttribute("data-scroll-footer", "");
+      stage.append(footer);
+    }
+    pane.append(stage);
+    document.body.append(pane);
+    const view = renderSlot({ component: QuietBar }, { threadId: "thr_1", projectId: "p", environment: null }, { rpc: { feed: () => feed(true) } as never });
+    // The bar mounts once the feed loads, by which time its slot sits in the pane.
+    pane.prepend(view.container);
+    return { pane, view };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  it("hides bb's timeline and draws the feed when every pane part is found", async () => {
+    const { pane } = paneWith({ viewport: true, footer: true });
+    await waitFor(() => expect(pane.getAttribute(PANE_ATTRIBUTE)).toBe("feed"));
+    expect(pane.querySelector("[data-quiet-orchestrator-feed]")).not.toBeNull();
+  });
+
+  it("keeps bb's timeline when bb's composer footer cannot be found", async () => {
+    const { pane, view } = paneWith({ viewport: true, footer: false });
+    await view.findByRole("button", { name: "Show activity" });
+    await waitFor(() => expect(pane.getAttribute(PANE_ATTRIBUTE)).toBe("activity"));
+    expect(pane.querySelector("[data-quiet-orchestrator-feed]")).toBeNull();
+  });
+
+  it("keeps bb's timeline when bb's scroll viewport cannot be found", async () => {
+    const { pane, view } = paneWith({ viewport: false, footer: true });
+    await view.findByRole("button", { name: "Show activity" });
+    await waitFor(() => expect(pane.getAttribute(PANE_ATTRIBUTE)).toBe("activity"));
+    expect(pane.querySelector("[data-quiet-orchestrator-feed]")).toBeNull();
   });
 });
