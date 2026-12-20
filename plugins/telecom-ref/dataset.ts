@@ -8,6 +8,9 @@ import gtpMessages from "./data/gtpMessages.json";
 import interfaces from "./data/interfaces.json";
 import meta from "./data/meta.json";
 import nfs from "./data/nfs.json";
+import pfcpCauses from "./data/pfcpCauses.json";
+import pfcpIes from "./data/pfcpIes.json";
+import pfcpMessages from "./data/pfcpMessages.json";
 import protocols from "./data/protocols.json";
 import search from "./data/search.json";
 import services from "./data/services.json";
@@ -33,6 +36,9 @@ export const KIND_LABELS: Record<EntityKind, string> = {
   gtpie: "GTP IEs",
   gtpcause: "GTP causes",
   gtpext: "GTP extension headers",
+  pfcpmsg: "PFCP messages",
+  pfcpie: "PFCP IEs",
+  pfcpcause: "PFCP causes",
 };
 
 export const KIND_BADGES: Record<EntityKind, string> = {
@@ -47,9 +53,27 @@ export const KIND_BADGES: Record<EntityKind, string> = {
   gtpie: "GTP-IE",
   gtpcause: "GTP-CAUSE",
   gtpext: "GTP-EXT",
+  pfcpmsg: "PFCP-MSG",
+  pfcpie: "PFCP-IE",
+  pfcpcause: "PFCP-CAUSE",
 };
 
-export const KINDS: readonly EntityKind[] = ["cmd", "avp", "app", "if", "nf", "svc", "proto", "gtpmsg", "gtpie", "gtpcause", "gtpext"];
+export const KINDS: readonly EntityKind[] = [
+  "cmd",
+  "avp",
+  "app",
+  "if",
+  "nf",
+  "svc",
+  "proto",
+  "gtpmsg",
+  "gtpie",
+  "gtpcause",
+  "gtpext",
+  "pfcpmsg",
+  "pfcpie",
+  "pfcpcause",
+];
 
 /** Each GTP version's protocol entity and the name its entries show: "GTPv2-C 32". */
 export const GTP_VERSIONS: Record<GtpVersion, { protocol: string; label: string }> = {
@@ -100,6 +124,12 @@ export function entityKind(id: string): EntityKind | null {
       return "gtpcause";
     case "gtp.ext":
       return "gtpext";
+    case "pfcp.msg":
+      return "pfcpmsg";
+    case "pfcp.ie":
+      return "pfcpie";
+    case "pfcp.cause":
+      return "pfcpcause";
     default:
       return null;
   }
@@ -118,6 +148,9 @@ export function allEntities(raw: RawDataset): Entity[] {
     ...raw.gtpIes,
     ...raw.gtpCauses,
     ...raw.gtpExtensions,
+    ...raw.pfcpMessages,
+    ...raw.pfcpIes,
+    ...raw.pfcpCauses,
   ];
 }
 
@@ -148,6 +181,9 @@ export function bundledRaw(): RawDataset {
     gtpIes: gtpIes as RawDataset["gtpIes"],
     gtpCauses: gtpCauses as RawDataset["gtpCauses"],
     gtpExtensions: gtpExtensions as RawDataset["gtpExtensions"],
+    pfcpMessages: pfcpMessages as RawDataset["pfcpMessages"],
+    pfcpIes: pfcpIes as RawDataset["pfcpIes"],
+    pfcpCauses: pfcpCauses as RawDataset["pfcpCauses"],
     search: search as SearchDoc[],
   };
 }
@@ -217,18 +253,27 @@ export function entityCode(entity: Entity): string | null {
       return `${gtpLabel(entity.id)} cause ${entity.code}`;
     case "gtpext":
       return `${gtpLabel(entity.id)} ${hexByte(entity.type)}`;
+    case "pfcpmsg":
+      return `PFCP type ${entity.type}`;
+    case "pfcpie":
+      return `PFCP IE ${entity.type}`;
+    case "pfcpcause":
+      return `PFCP cause ${entity.code}`;
     default:
       return null;
   }
 }
 
-/** The protocols an entity belongs to, for the protocol filter: a GTP entry's version, an interface's protocols, a protocol itself. */
+/** The protocols an entity belongs to, for the protocol filter: a GTP or PFCP entry's protocol, an interface's protocols, a protocol itself. */
 export function entityProtocols(entity: Entity): readonly string[] {
   switch (entity.kind) {
     case "gtpmsg":
     case "gtpie":
     case "gtpcause":
     case "gtpext":
+    case "pfcpmsg":
+    case "pfcpie":
+    case "pfcpcause":
       return [entity.protocol];
     case "if":
       return entity.protocols;

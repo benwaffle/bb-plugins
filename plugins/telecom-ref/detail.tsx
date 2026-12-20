@@ -18,6 +18,11 @@ import type {
   GtpMessageEntity,
   InterfaceEntity,
   NfEntity,
+  PfcpCauseEntity,
+  PfcpIeEntity,
+  PfcpIeRow,
+  PfcpIeTable,
+  PfcpMessageEntity,
   ProtocolEntity,
   ServiceEntity,
 } from "./types";
@@ -428,6 +433,7 @@ function interfaceBody(entity: InterfaceEntity): Body {
       ["Diameter applications", entity.apps],
       ["SBI services", entity.services],
       ["GTP messages", entity.gtpMessages],
+      ["PFCP messages", entity.pfcpMessages],
     ],
   };
 }
@@ -698,6 +704,149 @@ function gtpExtensionBody(entity: GtpExtensionHeaderEntity, dataset: Dataset): B
   };
 }
 
+/** The rows of a PFCP IE table, each grouped IE's rows indented under it, with the reference points each row applies on. */
+function PfcpIeRows({ rows, dataset, depth }: { rows: readonly PfcpIeRow[]; dataset: Dataset; depth: number }) {
+  return (
+    <>
+      {rows.map((row, index) => {
+        const ie = dataset.byId.get(row.ie);
+        return (
+          <PfcpIeRowGroup key={`${row.name}-${index}`} row={row} dataset={dataset} depth={depth}>
+            <tr className="border-b border-border/50 last:border-b-0">
+              <td className={TD} style={{ paddingLeft: `${depth * 1.25}rem` }}>
+                {row.name}
+              </td>
+              <td className={TD}>
+                {ie?.kind === "pfcpie" ? <EntityLink id={ie.id} dataset={dataset}>{row.type}</EntityLink> : row.type}
+                {ie?.kind === "pfcpie" ? <span className="text-muted-foreground/70">{`  ${ie.type}`}</span> : null}
+              </td>
+              <td className={`${TD} font-mono text-xs text-muted-foreground`}>{row.presence}</td>
+              <td className={`${TD} pr-0 text-xs text-muted-foreground`}>{row.applicability.join(" ") || "—"}</td>
+            </tr>
+          </PfcpIeRowGroup>
+        );
+      })}
+    </>
+  );
+}
+
+function PfcpIeRowGroup({ row, dataset, depth, children }: { row: PfcpIeRow; dataset: Dataset; depth: number; children: ReactNode }) {
+  return (
+    <>
+      {children}
+      {row.group ? (
+        <>
+          <tr>
+            <td colSpan={4} className="pt-2 pb-1 text-xs text-muted-foreground" style={{ paddingLeft: `${(depth + 1) * 1.25}rem` }}>
+              {`${row.group.title} · Table ${row.group.table}`}
+            </td>
+          </tr>
+          <PfcpIeRows rows={row.group.rows} dataset={dataset} depth={depth + 1} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function PfcpIeTableSection({ table, dataset }: { table: PfcpIeTable; dataset: Dataset }) {
+  return (
+    <section className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="text-sm font-medium text-foreground">{table.title}</h2>
+        <span className="text-xs text-muted-foreground">Table {table.table}</span>
+        <span className="ml-auto">
+          <SpecPill spec={table.spec} />
+        </span>
+      </div>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border">
+            <th className={TH}>Information element</th>
+            <th className={TH}>IE type</th>
+            <th className={`${TH} w-12`}>P</th>
+            <th className={`${TH} w-36 pr-0`}>Applies on</th>
+          </tr>
+        </thead>
+        <tbody>
+          <PfcpIeRows rows={table.rows} dataset={dataset} depth={0} />
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+const PFCP_SCOPES: Record<PfcpMessageEntity["scope"], string> = {
+  node: "Node related: header without SEID (S = 0)",
+  session: "Session related: header with SEID (S = 1)",
+};
+
+function pfcpMessageBody(entity: PfcpMessageEntity, dataset: Dataset): Body {
+  return {
+    main: (
+      <>
+        <Facts
+          rows={[
+            ["Message type", <span className="font-mono tabular-nums">{entity.type}</span>],
+            ["Protocol", <EntityLink id={entity.protocol} dataset={dataset} />],
+            ["Scope", PFCP_SCOPES[entity.scope]],
+            ["Reply", entity.reply ? <EntityLink id={entity.reply} dataset={dataset} /> : null],
+            ["Replies to", entity.replyTo.length > 0 ? <InlineLinks ids={entity.replyTo} dataset={dataset} separator=", " /> : null],
+          ]}
+        />
+        {entity.ieTables.map((table) => (
+          <PfcpIeTableSection key={table.table} table={table} dataset={dataset} />
+        ))}
+        {entity.ieTables.length === 0 ? <p className="text-sm text-muted-foreground">The message carries only the PFCP header.</p> : null}
+      </>
+    ),
+    links: [["Used on", entity.interfaces]],
+  };
+}
+
+function pfcpIeBody(entity: PfcpIeEntity, dataset: Dataset): Body {
+  return {
+    main: (
+      <>
+        <Facts
+          rows={[
+            ["IE type", <span className="font-mono tabular-nums">{entity.type}</span>],
+            ["Protocol", <EntityLink id={entity.protocol} dataset={dataset} />],
+            ["Grouped", entity.grouped ? "Yes" : "No"],
+            ["Length", entity.length],
+            ["Fixed octets", entity.fixedOctets],
+          ]}
+        />
+        {entity.table ? <PfcpIeTableSection table={entity.table} dataset={dataset} /> : null}
+      </>
+    ),
+    links: [
+      ["Carried in", entity.carriedIn],
+      ["Inside", entity.parents],
+      ["Used on", entity.interfaces],
+    ],
+  };
+}
+
+const PFCP_CAUSE_CATEGORIES: Record<PfcpCauseEntity["category"], string> = {
+  acceptance: "Acceptance in a response",
+  rejection: "Rejection in a response",
+};
+
+function pfcpCauseBody(entity: PfcpCauseEntity, dataset: Dataset): Body {
+  return {
+    main: (
+      <Facts
+        rows={[
+          ["Cause value", <span className="font-mono tabular-nums">{entity.code}</span>],
+          ["Protocol", <EntityLink id={entity.protocol} dataset={dataset} />],
+          ["Used in", PFCP_CAUSE_CATEGORIES[entity.category]],
+        ]}
+      />
+    ),
+    links: [],
+  };
+}
+
 function nfBody(entity: NfEntity, dataset: Dataset): Body {
   return {
     main: (
@@ -770,6 +919,12 @@ function entityBody(entity: Entity, dataset: Dataset): Body {
       return gtpCauseBody(entity, dataset);
     case "gtpext":
       return gtpExtensionBody(entity, dataset);
+    case "pfcpmsg":
+      return pfcpMessageBody(entity, dataset);
+    case "pfcpie":
+      return pfcpIeBody(entity, dataset);
+    case "pfcpcause":
+      return pfcpCauseBody(entity, dataset);
   }
 }
 

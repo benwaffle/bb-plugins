@@ -31,6 +31,9 @@ export const KIND_STYLES: Record<EntityKind, KindStyle> = {
   gtpie: { label: "GTP IE", hue: 160 },
   gtpcause: { label: "GTP cause", hue: 100 },
   gtpext: { label: "GTP ext header", hue: 275 },
+  pfcpmsg: { label: "PFCP message", hue: 200 },
+  pfcpie: { label: "PFCP IE", hue: 320 },
+  pfcpcause: { label: "PFCP cause", hue: 50 },
 };
 
 /** Badge text lightness and chroma per theme; the tint behind it is the same color at TINT_ALPHA. */

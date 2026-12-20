@@ -49,11 +49,17 @@ describe("search keyboard navigation", () => {
     expect(selectedOption(view)).toContain("ULR-Flags");
     expect(input.getAttribute("aria-activedescendant")).toBe("telecom-ref-option-2");
 
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(selectedOption(view)).toContain("ULR-Flags");
-
     fireEvent.keyDown(input, { key: "Enter" });
     expect(view.navigateCalls.at(-1)).toEqual({ method: "toPluginPanel", path: "ref", options: { subPath: "diam.avp/10415/1405" } });
+    view.unmount();
+  });
+
+  it("stops at the last option", () => {
+    const view = renderSlot(panel, { subPath: "q/ULR" });
+    const input = view.getByRole("combobox");
+    const options = view.getAllByRole("option");
+    for (let press = 0; press <= options.length; press += 1) fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input.getAttribute("aria-activedescendant")).toBe(`telecom-ref-option-${options.length - 1}`);
     view.unmount();
   });
 

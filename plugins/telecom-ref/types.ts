@@ -1,8 +1,22 @@
 /**
  * The entity kinds in the dataset. Ids start with the kind's prefix: "diam.avp/10415/1400",
- * "svc/Nnrf_NFDiscovery", "gtp.msg/v2c/32" (dataset.ts entityKind).
+ * "svc/Nnrf_NFDiscovery", "gtp.msg/v2c/32", "pfcp.ie/56" (dataset.ts entityKind).
  */
-export type EntityKind = "app" | "cmd" | "avp" | "if" | "nf" | "svc" | "proto" | "gtpmsg" | "gtpie" | "gtpcause" | "gtpext";
+export type EntityKind =
+  | "app"
+  | "cmd"
+  | "avp"
+  | "if"
+  | "nf"
+  | "svc"
+  | "proto"
+  | "gtpmsg"
+  | "gtpie"
+  | "gtpcause"
+  | "gtpext"
+  | "pfcpmsg"
+  | "pfcpie"
+  | "pfcpcause";
 
 export interface SpecRef {
   /** "TS 29.272" or "RFC 6733". */
@@ -104,6 +118,8 @@ export interface InterfaceEntity {
   services: string[];
   /** The GTP messages ("gtp.msg/v2c/32") the GTP specs list for this interface, GTPv2-C first, by type value. */
   gtpMessages: string[];
+  /** The PFCP messages ("pfcp.msg/50") TS 29.244 Table 7.3-1 marks applicable on this reference point, by type value. */
+  pfcpMessages: string[];
   description: string | null;
   aliases: string[];
   spec: SpecRef[];
@@ -164,7 +180,7 @@ export interface ProtocolEntity {
   description: string | null;
   spec: SpecRef[];
   interfaces: string[];
-  /** Its messages ("gtp.msg/v2c/32"), by type value; empty for protocols this release has no message tables for. */
+  /** Its messages ("gtp.msg/v2c/32", "pfcp.msg/50"), by type value; empty for protocols this release has no message tables for. */
   messages: string[];
   /** The header layout, for the protocols whose header this reference describes. */
   header: ProtocolHeader | null;
@@ -290,6 +306,94 @@ export interface GtpExtensionHeaderEntity {
 
 export type GtpEntity = GtpMessageEntity | GtpIeEntity | GtpCauseEntity | GtpExtensionHeaderEntity;
 
+/** One row of a PFCP message's or grouped IE's IE table (TS 29.244 clauses 7.4 and 7.5). */
+export interface PfcpIeRow {
+  /** The IE type ("pfcp.ie/57"). Every row names one; the build fails on a row it cannot resolve. */
+  ie: string;
+  /** The row's name: "CP F-SEID". */
+  name: string;
+  /** The IE type as the table prints it: "F-SEID". */
+  type: string;
+  /** M, C, or O. */
+  presence: string;
+  /** The reference points the table's Appl. columns mark the row for: "Sxa", "Sxb", "Sxc", "N4", "N4mb". */
+  applicability: string[];
+  /** The table of a grouped IE's contents: "Create PDR IE within PFCP Session Establishment Request". */
+  group: PfcpIeTable | null;
+}
+
+export interface PfcpIeTable {
+  /** "Information Elements in a PFCP Session Establishment Request". */
+  title: string;
+  /** The spec's table number: "7.5.2.1-1". */
+  table: string;
+  spec: SpecRef;
+  rows: PfcpIeRow[];
+}
+
+export interface PfcpMessageEntity {
+  id: string;
+  kind: "pfcpmsg";
+  /** "proto/PFCP". */
+  protocol: string;
+  type: number;
+  name: string;
+  /**
+   * The Table 7.3-1 group: node related messages have a header without an SEID (S = 0), session related
+   * messages one with it (S = 1), TS 29.244 §7.2.2.
+   */
+  scope: "node" | "session";
+  /** The message that answers this one: PFCP Session Establishment Response for the request. */
+  reply: string | null;
+  replyTo: string[];
+  /** The message's IE table, with grouped IEs' tables nested; empty for Version Not Supported Response, which has only a header. */
+  ieTables: PfcpIeTable[];
+  description: string | null;
+  spec: SpecRef[];
+  /** The reference points Table 7.3-1 marks it applicable on. */
+  interfaces: string[];
+}
+
+export interface PfcpIeEntity {
+  id: string;
+  kind: "pfcpie";
+  protocol: string;
+  type: number;
+  /** As Table 8.1.2-1 prints it, qualifier included: "Usage Report (Session Report Request)". */
+  name: string;
+  /** Whether Table 8.1.2-1 defines it by an IE table in clause 7 rather than an encoding in clause 8.2. */
+  grouped: boolean;
+  /** Fixed, Variable, or Extendable, as Table 8.1.2-1 says; null where it says none. */
+  length: string | null;
+  /** The number of fixed octets Table 8.1.2-1 gives; null where it says Not Applicable. */
+  fixedOctets: string | null;
+  /** A grouped IE's own IE table, with nested grouped IEs' tables; null for other IEs. */
+  table: PfcpIeTable | null;
+  /** The messages whose IE tables carry it, directly or inside a grouped IE. */
+  carriedIn: string[];
+  /** The grouped IEs whose tables list it. */
+  parents: string[];
+  description: string | null;
+  spec: SpecRef[];
+  /** The reference points the rows that carry it are marked applicable on. */
+  interfaces: string[];
+}
+
+export interface PfcpCauseEntity {
+  id: string;
+  kind: "pfcpcause";
+  protocol: string;
+  code: number;
+  name: string;
+  /** Whether the value accepts or rejects a request, the Message Type column of Table 8.2.1-1. */
+  category: "acceptance" | "rejection";
+  description: string | null;
+  spec: SpecRef[];
+  interfaces: string[];
+}
+
+export type PfcpEntity = PfcpMessageEntity | PfcpIeEntity | PfcpCauseEntity;
+
 export type Entity =
   | AppEntity
   | CommandEntity
@@ -301,7 +405,10 @@ export type Entity =
   | GtpMessageEntity
   | GtpIeEntity
   | GtpCauseEntity
-  | GtpExtensionHeaderEntity;
+  | GtpExtensionHeaderEntity
+  | PfcpMessageEntity
+  | PfcpIeEntity
+  | PfcpCauseEntity;
 
 /** A prebuilt search document: the entity id and its normalized keys, best key first. */
 export type SearchDoc = [id: string, keys: string[]];
@@ -331,5 +438,8 @@ export interface RawDataset {
   gtpIes: GtpIeEntity[];
   gtpCauses: GtpCauseEntity[];
   gtpExtensions: GtpExtensionHeaderEntity[];
+  pfcpMessages: PfcpMessageEntity[];
+  pfcpIes: PfcpIeEntity[];
+  pfcpCauses: PfcpCauseEntity[];
   search: SearchDoc[];
 }

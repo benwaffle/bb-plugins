@@ -100,6 +100,7 @@ function fixture(): RawDataset {
         apps: ["diam.app/16777251"],
         services: [],
         gtpMessages: [],
+        pfcpMessages: [],
         description: null,
         aliases: [],
         spec: [{ doc: "TS 23.401", clause: "4.2" }],
@@ -256,6 +257,9 @@ function fixture(): RawDataset {
       },
     ],
     gtpExtensions: [],
+    pfcpMessages: [],
+    pfcpIes: [],
+    pfcpCauses: [],
     search: [
       ["diam.app/16777251", ["s6as6d"]],
       ["diam.cmd/316", ["ulr", "updatelocationrequest", "316"]],

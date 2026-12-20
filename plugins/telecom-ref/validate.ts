@@ -1,6 +1,6 @@
 import { allEntities, entityKind, GTP_VERSIONS, gtpVersion } from "./dataset";
 import { normalize } from "./search";
-import type { Entity, EntityKind, GtpIeTable, GtpMessageEntity, RawDataset, SpecRef } from "./types";
+import type { Entity, EntityKind, GtpIeTable, GtpMessageEntity, PfcpIeTable, RawDataset, SpecRef } from "./types";
 
 export interface ValidationIssue {
   id: string;
@@ -20,7 +20,12 @@ const ID_PATTERNS: Record<EntityKind, RegExp> = {
   gtpie: /^gtp\.ie\/(v2c|v1c|v1u)\/\d+$/,
   gtpcause: /^gtp\.cause\/(v2c|v1c|v1u)\/\d+$/,
   gtpext: /^gtp\.ext\/(v2c|v1c|v1u)\/\d+$/,
+  pfcpmsg: /^pfcp\.msg\/\d+$/,
+  pfcpie: /^pfcp\.ie\/\d+$/,
+  pfcpcause: /^pfcp\.cause\/\d+$/,
 };
+
+const PFCP_PROTOCOL = "proto/PFCP";
 
 /** Every IE id a message's IE tables name, grouped IEs included. */
 export function messageIes(message: GtpMessageEntity): Set<string> {
@@ -35,15 +40,45 @@ export function messageIes(message: GtpMessageEntity): Set<string> {
   return ids;
 }
 
+/** Every IE id a PFCP IE table names, nested grouped IEs included. */
+export function pfcpTableIes(tables: readonly PfcpIeTable[]): Set<string> {
+  const ids = new Set<string>();
+  const visit = (table: PfcpIeTable) => {
+    for (const row of table.rows) {
+      ids.add(row.ie);
+      if (row.group) visit(row.group);
+    }
+  };
+  tables.forEach(visit);
+  return ids;
+}
+
+/** The IE ids a grouped IE's rows name, wherever a table of it appears: under its own table or nested in a message's. */
+function pfcpChildren(raw: RawDataset): Map<string, Set<string>> {
+  const children = new Map<string, Set<string>>();
+  const visit = (table: PfcpIeTable, parent: string | null) => {
+    for (const row of table.rows) {
+      if (parent !== null) {
+        if (!children.has(parent)) children.set(parent, new Set());
+        children.get(parent)?.add(row.ie);
+      }
+      if (row.group) visit(row.group, row.ie);
+    }
+  };
+  for (const message of raw.pfcpMessages) message.ieTables.forEach((table) => visit(table, null));
+  for (const ie of raw.pfcpIes) if (ie.table) visit(ie.table, ie.id);
+  return children;
+}
+
 const SPEC_DOC = /^(TS \d{2}\.\d{3}|RFC \d{3,5})$/;
 
 /**
  * Every problem that would break a cross-link or a lookup: duplicate or
  * malformed ids, links to missing entities or entities of the wrong kind,
  * reverse links that disagree with their forward links, malformed spec
- * references, a GTP entry whose id disagrees with its type value or version
- * or that links across GTP versions, and a search index that misses or
- * duplicates an entity.
+ * references, a GTP or PFCP entry whose id disagrees with its type value,
+ * version, or protocol or that links across GTP versions, and a search index
+ * that misses or duplicates an entity.
  */
 export function validateDataset(raw: RawDataset): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
@@ -105,6 +140,8 @@ export function validateDataset(raw: RawDataset): ValidationIssue[] {
         links(entity, "apps", entity.apps, "app");
         links(entity, "protocols", entity.protocols, "proto");
         links(entity, "services", entity.services, "svc");
+        links(entity, "gtpMessages", entity.gtpMessages, "gtpmsg");
+        links(entity, "pfcpMessages", entity.pfcpMessages, "pfcpmsg");
         break;
       case "nf":
         links(entity, "replaces", entity.replaces, "nf");
@@ -122,7 +159,7 @@ export function validateDataset(raw: RawDataset): ValidationIssue[] {
         links(entity, "over", entity.over, "proto");
         links(entity, "carries", entity.carries, "proto");
         links(entity, "interfaces", entity.interfaces, "if");
-        links(entity, "messages", entity.messages, "gtpmsg");
+        links(entity, "messages", entity.messages, entity.id === PFCP_PROTOCOL ? "pfcpmsg" : "gtpmsg");
         if (entity.header) specs(entity, "header.spec", [entity.header.spec]);
         break;
       case "gtpmsg": {
@@ -151,6 +188,41 @@ export function validateDataset(raw: RawDataset): ValidationIssue[] {
       case "gtpext":
         links(entity, "interfaces", entity.interfaces, "if");
         break;
+      case "pfcpmsg":
+      case "pfcpie": {
+        if (entity.kind === "pfcpmsg") {
+          link(entity, "reply", entity.reply, "pfcpmsg");
+          links(entity, "replyTo", entity.replyTo, "pfcpmsg");
+        } else {
+          links(entity, "carriedIn", entity.carriedIn, "pfcpmsg");
+          links(entity, "parents", entity.parents, "pfcpie");
+          if (entity.grouped !== (entity.table !== null)) {
+            issues.push({ id: entity.id, field: "table", message: entity.grouped ? "grouped IE without a table" : "table on an IE that is not grouped" });
+          }
+        }
+        links(entity, "interfaces", entity.interfaces, "if");
+        const visit = (table: PfcpIeTable, field: string) => {
+          specs(entity, `${field}.spec`, [table.spec]);
+          table.rows.forEach((row, index) => {
+            link(entity, `${field}.rows[${index}].ie`, row.ie, "pfcpie");
+            if (row.group) visit(row.group, `${field}.rows[${index}].group`);
+          });
+        };
+        const tables = entity.kind === "pfcpmsg" ? entity.ieTables : entity.table ? [entity.table] : [];
+        tables.forEach((table, index) => visit(table, entity.kind === "pfcpmsg" ? `ieTables[${index}]` : "table"));
+        break;
+      }
+      case "pfcpcause":
+        links(entity, "interfaces", entity.interfaces, "if");
+        break;
+    }
+    if (entity.kind === "pfcpmsg" || entity.kind === "pfcpie" || entity.kind === "pfcpcause") {
+      if (entity.protocol !== PFCP_PROTOCOL) issues.push({ id: entity.id, field: "protocol", message: `${entity.protocol} is not ${PFCP_PROTOCOL}` });
+      link(entity, "protocol", entity.protocol, "proto");
+      const value = entity.kind === "pfcpcause" ? entity.code : entity.type;
+      if (entity.id.split("/")[1] !== String(value)) {
+        issues.push({ id: entity.id, field: "id", message: `id does not end in its value ${value}` });
+      }
     }
     if (entity.kind === "gtpmsg" || entity.kind === "gtpie" || entity.kind === "gtpcause" || entity.kind === "gtpext") {
       link(entity, "protocol", entity.protocol, "proto");
@@ -205,6 +277,61 @@ export function validateDataset(raw: RawDataset): ValidationIssue[] {
       issues.push({ id: message.id, field: "protocol", message: `${message.protocol} does not list it` });
     }
   }
+  // A PFCP message's reply and IEs, an IE's carriers and parents, and the reference points listing it agree both ways.
+  for (const message of raw.pfcpMessages) {
+    const reply = message.reply ? byId.get(message.reply) : undefined;
+    if (reply?.kind === "pfcpmsg" && !reply.replyTo.includes(message.id)) {
+      issues.push({ id: message.id, field: "reply", message: `${message.reply} does not list it in replyTo` });
+    }
+    for (const askedId of message.replyTo) {
+      const asked = byId.get(askedId);
+      if (asked?.kind === "pfcpmsg" && asked.reply !== message.id) {
+        issues.push({ id: message.id, field: "replyTo", message: `${askedId} names another reply` });
+      }
+    }
+    for (const ieId of pfcpTableIes(message.ieTables)) {
+      const ie = byId.get(ieId);
+      if (ie?.kind === "pfcpie" && !ie.carriedIn.includes(message.id)) {
+        issues.push({ id: message.id, field: "ieTables", message: `${ieId} does not list it in carriedIn` });
+      }
+    }
+    for (const interfaceId of message.interfaces) {
+      const item = byId.get(interfaceId);
+      if (item?.kind === "if" && !item.pfcpMessages.includes(message.id)) {
+        issues.push({ id: message.id, field: "interfaces", message: `${interfaceId} does not list it` });
+      }
+    }
+    const protocol = byId.get(message.protocol);
+    if (protocol?.kind === "proto" && !protocol.messages.includes(message.id)) {
+      issues.push({ id: message.id, field: "protocol", message: `${message.protocol} does not list it` });
+    }
+  }
+  const children = pfcpChildren(raw);
+  for (const ie of raw.pfcpIes) {
+    for (const messageId of ie.carriedIn) {
+      const message = byId.get(messageId);
+      if (message?.kind === "pfcpmsg" && !pfcpTableIes(message.ieTables).has(ie.id)) {
+        issues.push({ id: ie.id, field: "carriedIn", message: `${messageId} does not carry it` });
+      }
+    }
+    for (const parentId of ie.parents) {
+      if (!children.get(parentId)?.has(ie.id)) issues.push({ id: ie.id, field: "parents", message: `${parentId} does not list it` });
+    }
+    for (const childId of children.get(ie.id) ?? []) {
+      const child = byId.get(childId);
+      if (child?.kind === "pfcpie" && childId !== ie.id && !child.parents.includes(ie.id)) {
+        issues.push({ id: ie.id, field: "table", message: `${childId} does not list it in parents` });
+      }
+    }
+  }
+  for (const item of raw.interfaces) {
+    for (const messageId of item.pfcpMessages) {
+      const message = byId.get(messageId);
+      if (message?.kind === "pfcpmsg" && !message.interfaces.includes(item.id)) {
+        issues.push({ id: item.id, field: "pfcpMessages", message: `${messageId} does not list it` });
+      }
+    }
+  }
   for (const ie of raw.gtpIes) {
     for (const messageId of ie.carriedIn) {
       const message = byId.get(messageId);
@@ -224,7 +351,7 @@ export function validateDataset(raw: RawDataset): ValidationIssue[] {
   for (const protocol of raw.protocols) {
     for (const messageId of protocol.messages) {
       const message = byId.get(messageId);
-      if (message?.kind === "gtpmsg" && message.protocol !== protocol.id) {
+      if ((message?.kind === "gtpmsg" || message?.kind === "pfcpmsg") && message.protocol !== protocol.id) {
         issues.push({ id: protocol.id, field: "messages", message: `${messageId} belongs to ${message.protocol}` });
       }
     }

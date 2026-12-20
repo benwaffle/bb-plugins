@@ -18,12 +18,12 @@ export const lookupParameters = z.object({
     .min(1)
     .max(200)
     .describe(
-      'An abbreviation, name, code, or entity id: "ULR", "Subscription-Data", "AVP 1400", "S6a", "HSS", "Nsmf_PDUSession", "PFCP", "Create Session Request", "F-TEID", "gtpv2 32", "gtpv2 ie 87", "gtp-u ext 0x85", "diam.avp/10415/1400", "gtp.msg/v2c/32".',
+      'An abbreviation, name, code, or entity id: "ULR", "Subscription-Data", "AVP 1400", "S6a", "HSS", "Nsmf_PDUSession", "PFCP", "Create Session Request", "F-TEID", "gtpv2 32", "gtpv2 ie 87", "gtp-u ext 0x85", "Session Establishment Request", "Create PDR", "pfcp 50", "pfcp ie 56", "pfcp cause 64", "diam.avp/10415/1400", "gtp.msg/v2c/32", "pfcp.ie/1".',
     ),
   kind: kindSchema
     .optional()
     .describe(
-      "Only this kind: cmd (Diameter command), avp, app (Diameter application), if (interface), nf (network function), svc (5GC SBI service), proto (protocol), gtpmsg (GTP message), gtpie (GTP information element), gtpcause (GTP cause value), gtpext (GTP-U or GTPv1-C extension header).",
+      "Only this kind: cmd (Diameter command), avp, app (Diameter application), if (interface), nf (network function), svc (5GC SBI service), proto (protocol), gtpmsg (GTP message), gtpie (GTP information element), gtpcause (GTP cause value), gtpext (GTP-U or GTPv1-C extension header), pfcpmsg (PFCP message), pfcpie (PFCP information element), pfcpcause (PFCP cause value).",
     ),
   interface: z.string().max(40).optional().describe('Only entities on this interface, by name or id: "S6a", "if/Gx", "S11".'),
   protocol: z
@@ -105,7 +105,7 @@ export function lookup(dataset: Dataset, input: LookupInput, pluginId: string): 
     parts.push(...others.map((hit) => formatHit(hit, dataset)));
   }
   if (parts.length === 0) {
-    return `No telecom-ref entry matches "${input.query}". Try an abbreviation (ULR), a name (Subscription-Data, Create Session Request), or a code (1400, "gtpv2 32").`;
+    return `No telecom-ref entry matches "${input.query}". Try an abbreviation (ULR), a name (Subscription-Data, Create Session Request, Create PDR), or a code (1400, "gtpv2 32", "pfcp 50").`;
   }
   parts.push(`Rel-${dataset.meta.release} data. ${dataset.meta.notice}`);
   return parts.join("\n\n");
@@ -117,8 +117,8 @@ export default function plugin(bb: BbPluginApi): void {
   bb.agents.registerTool({
     name: TOOL_NAME,
     description:
-      "Look up 3GPP Rel-18 Diameter applications, commands, and AVPs (codes, vendor, type, flag rules, ABNF), GTPv2-C, GTPv1-C, and GTPv1-U messages (type values, request/response pairing, interfaces, per-message IE tables with presence and instance), IEs, cause values, and extension headers, EPC, CUPS, IMS, and 5GC interfaces, network functions, 5GC SBI services (producer, consumers, operations), and protocols (PFCP, GTP headers, NGAP, NAS, ...). Returns the best matches with summaries, cross-links, and spec clause references.",
-    instructions: `Use ${TOOL_NAME} for Diameter AVP and command codes, flag rules, message formats, GTP message, IE, cause, and extension header values and message IE tables, reference points, SBI services and their operations, protocols, and which interface or network function uses them, instead of recalling them from memory. Cite the spec clause it returns.`,
+      "Look up 3GPP Rel-18 Diameter applications, commands, and AVPs (codes, vendor, type, flag rules, ABNF), GTPv2-C, GTPv1-C, and GTPv1-U messages (type values, request/response pairing, interfaces, per-message IE tables with presence and instance), IEs, cause values, and extension headers, PFCP (TS 29.244) messages (type values, node or session related, request/response pairing, Sxa/Sxb/Sxc/N4/N4mb applicability, per-message IE tables with grouped IEs such as Create PDR, PDI, Create FAR, Create URR, Create QER, and Usage Report nested, with presence and applicability), IE types, and cause values, EPC, CUPS, IMS, and 5GC interfaces, network functions, 5GC SBI services (producer, consumers, operations), and protocols (PFCP, GTP headers, NGAP, NAS, ...). Returns the best matches with summaries, cross-links, and spec clause references.",
+    instructions: `Use ${TOOL_NAME} for Diameter AVP and command codes, flag rules, message formats, GTP message, IE, cause, and extension header values and message IE tables, PFCP message, IE, and cause values, header layout, and message and grouped IE tables, reference points, SBI services and their operations, protocols, and which interface or network function uses them, instead of recalling them from memory. Cite the spec clause it returns.`,
     presentation: { label: { pending: "Looking up telecom reference", completed: "Looked up telecom reference" } },
     parameters: lookupParameters,
     execute(input) {
@@ -135,14 +135,14 @@ export default function plugin(bb: BbPluginApi): void {
   bb.cli.register(
     defineCli({
       name: "telecom-ref",
-      summary: "Search 3GPP Rel-18 Diameter commands, AVPs, and applications, GTP messages, IEs, causes, and extension headers, interfaces, network functions, SBI services, and protocols",
+      summary: "Search 3GPP Rel-18 Diameter commands, AVPs, and applications, GTP messages, IEs, causes, and extension headers, PFCP messages, IEs, and causes, interfaces, network functions, SBI services, and protocols",
       commands: {
         search: cliCommand({
           summary: "List the best matches for an abbreviation, name, or code",
           positionals: [
             {
               name: "query",
-              description: 'For example "ULR", "Subscription-Data", "1400", "S6a", "PFCP", "Nnrf_NFDiscovery", "Create Session Request", "F-TEID", "gtpv2 32"',
+              description: 'For example "ULR", "Subscription-Data", "1400", "S6a", "PFCP", "Nnrf_NFDiscovery", "Create Session Request", "F-TEID", "gtpv2 32", "Create PDR", "pfcp 50", "pfcp cause 64"',
               required: true,
               variadic: true,
             },
@@ -152,10 +152,10 @@ export default function plugin(bb: BbPluginApi): void {
             kind: {
               type: "enum",
               values: [...KINDS],
-              description: "Only this kind: cmd, avp, app, if, nf, svc, proto, gtpmsg, gtpie, gtpcause, gtpext",
+              description: "Only this kind: cmd, avp, app, if, nf, svc, proto, gtpmsg, gtpie, gtpcause, gtpext, pfcpmsg, pfcpie, pfcpcause",
             },
             interface: { type: "string", description: 'Only entities on this interface, for example "S6a"' },
-            protocol: { type: "string", description: 'Only this protocol and its entries, for example "GTPv2-C", "GTPv1-C", "GTP-U"' },
+            protocol: { type: "string", description: 'Only this protocol and its entries, for example "GTPv2-C", "GTPv1-C", "GTP-U", "PFCP"' },
             limit: { type: "integer", min: 1, max: MAX_LIMIT, description: `Matches to print, 1-${MAX_LIMIT} (default 10)` },
           },
           async run(input) {
@@ -220,7 +220,7 @@ export default function plugin(bb: BbPluginApi): void {
         }),
         show: cliCommand({
           summary: "Print one entry with its cross-links, by id or exact abbreviation",
-          positionals: [{ name: "id", description: 'An id such as "diam.avp/10415/1400", or an exact key such as "ULR"', required: true }],
+          positionals: [{ name: "id", description: 'An id such as "diam.avp/10415/1400" or "pfcp.msg/50", or an exact key such as "ULR"', required: true }],
           options: jsonOption,
           async run(input) {
             const entity = resolve(dataset, input.positionals.id);

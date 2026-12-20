@@ -18,8 +18,8 @@ describe("normalize", () => {
 
 describe("parseQuery", () => {
   it("reads a leading kind word as a hint", () => {
-    expect(parseQuery("AVP 1400")).toMatchObject({ normalized: "1400", kindHint: "avp" });
-    expect(parseQuery("avp")).toMatchObject({ normalized: "avp", kindHint: null });
+    expect(parseQuery("AVP 1400")).toMatchObject({ normalized: "1400", kindHint: ["avp"] });
+    expect(parseQuery("avp")).toMatchObject({ normalized: "avp", kindHint: [] });
   });
 });
 
