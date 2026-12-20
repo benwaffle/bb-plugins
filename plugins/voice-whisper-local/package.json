@@ -62,7 +62,7 @@
   },
   "devDependencies": {
     "@get-bb/plugin-sdk": "0.6.255",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "bb-app": "0.52.0",
     "cron-parser": "^5.10.7",
     "typescript": "^5.7.0",
