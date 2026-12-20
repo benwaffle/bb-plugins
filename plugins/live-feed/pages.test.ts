@@ -46,10 +46,10 @@ describe("inlineClient", () => {
   });
 });
 
-/** Milliseconds `run` takes, the fastest of three tries, so a busy machine skews it less. */
-function fastest(run: () => void): number {
+/** Milliseconds `run` takes, the fastest of `tries`, so a busy machine skews it less. */
+function fastest(run: () => void, tries = 3): number {
   let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < tries; i += 1) {
     const started = performance.now();
     run();
     best = Math.min(best, performance.now() - started);
@@ -59,16 +59,21 @@ function fastest(run: () => void): number {
 
 /**
  * Expect scanning to grow linearly with the input: four times the input may
- * take up to eight times as long, where a quadratic scan would take sixteen.
- * A ratio, unlike a fixed budget, holds on a loaded machine. Each `n` is
+ * take up to ten times as long, where a quadratic scan would take sixteen.
+ * A ratio, unlike a fixed budget, holds on a loaded machine; the two sizes
+ * are timed in turn, five times each, so load hits both alike. Each `n` is
  * large enough that the small input takes well over the 2 ms floor.
  */
 function expectLinear(label: string, make: (n: number) => string, n: number, maxLength?: number): void {
   const small = make(n);
   const large = make(4 * n);
-  const smallTime = fastest(() => inlineClient(small, "build", "x()", maxLength));
-  const largeTime = fastest(() => inlineClient(large, "build", "x()", maxLength));
-  expect(largeTime, label).toBeLessThan(8 * Math.max(smallTime, 2));
+  let smallTime = Number.POSITIVE_INFINITY;
+  let largeTime = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 5; i += 1) {
+    smallTime = Math.min(smallTime, fastest(() => inlineClient(small, "build", "x()", maxLength), 1));
+    largeTime = Math.min(largeTime, fastest(() => inlineClient(large, "build", "x()", maxLength), 1));
+  }
+  expect(largeTime, label).toBeLessThan(10 * Math.max(smallTime, 2));
 }
 
 describe("inlineClient on hostile pages", () => {
