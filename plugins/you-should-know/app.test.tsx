@@ -27,7 +27,7 @@ function render(args: { note?: Note | null; text?: string } = {}) {
     { component: NoteCard },
     {},
     {
-      composer: { scope: { kind: "thread", threadId: "thr_pay" }, ...(args.text === undefined ? {} : { text: args.text }) },
+      composer: { scope: { kind: "thread", threadId: "thr_pay", projectId: "proj_shop", environmentId: null }, ...(args.text === undefined ? {} : { text: args.text }) },
       rpc: {
         get: (): ThreadState => ({ threadId: "thr_pay", enabled: true, checking: false, note, explaining: false }),
         learn: () => ({ ...NOTE, explanation: EXPLANATION }),
