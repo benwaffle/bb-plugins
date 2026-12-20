@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { frozenClientSource, liveClientSource, type FrozenEvent } from "./client.js";
+import { frozenClientSource, frozenJson, liveClientSource, type FrozenEvent } from "./client.js";
 import { START_OF_FEED, type FeedCursor, type FeedEvent } from "./feed.js";
 import { hashKey, keyMatches, mintKey } from "./keys.js";
 import { controlFrame, eventFrame, openSseStream, type SseStream } from "./sse.js";
@@ -559,7 +559,7 @@ export function trimFrozen(events: FrozenEvent[]): FrozenEvent[] {
   let bytes = 0;
   let start = events.length;
   while (start > 0) {
-    const size = Buffer.byteLength(JSON.stringify(events[start - 1]).replace(/</g, "\\u003c")) + 1;
+    const size = Buffer.byteLength(frozenJson(events[start - 1])) + 1;
     if (bytes + size > FROZEN_MAX_BYTES) break;
     bytes += size;
     start -= 1;

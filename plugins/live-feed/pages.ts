@@ -16,8 +16,6 @@ import path from "node:path";
 export const MAX_PAGE_BYTES = 5 * 1024 * 1024;
 /** The largest client this host reads back from disk to inline. */
 const MAX_CLIENT_BYTES = 8 * 1024 * 1024;
-/** Longer start tags are not inspected for a run's script. */
-const MAX_TAG_CHARS = 4096;
 
 const PAGE_EXTENSIONS = new Set([".html", ".htm"]);
 /**
@@ -26,71 +24,209 @@ const PAGE_EXTENSIONS = new Set([".html", ".htm"]);
  */
 const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-/** Make script text safe to place between `<script>` and `</script>`. */
+
 /** The characters HTML treats as whitespace inside tags (not JS `\s`, which also matches VT, NBSP and U+FEFF). */
-const HTML_SPACE = "\t\n\f\r ";
-
 function isHtmlSpace(char: string): boolean {
-  return char !== "" && HTML_SPACE.includes(char);
+  return char === "\t" || char === "\n" || char === "\f" || char === "\r" || char === " ";
 }
 
-function scriptText(source: string): string {
-  return source.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
-}
-
-/** Attribute values of one start tag's attribute text, keyed by lowercase name. */
-function attributes(text: string): Map<string, string> {
-  const found = new Map<string, string>();
-  const pattern = /([^\t\n\f\r "'<>/=]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r "'=<>`]+)))?/g;
-  for (const match of text.matchAll(pattern)) {
-    const name = match[1]!.toLowerCase();
-    if (!found.has(name)) found.set(name, match[2] ?? match[3] ?? match[4] ?? "");
-  }
-  return found;
-}
-
-/**
- * Elements whose content HTML reads as text up to their own end tag, so
- * anything that looks like a tag inside them is not one.
- */
-const RAW_TEXT_ELEMENTS = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
-
-/** Index of the next `</name` (any case) ending in HTML whitespace, `/` or `>` at or after `from`, or -1. */
-function closingTag(html: string, name: string, from: number): number {
-  for (let at = html.indexOf("</", from); at !== -1; at = html.indexOf("</", at + 2)) {
-    if (html.slice(at + 2, at + 2 + name.length).toLowerCase() === name && isTagNameEnd(html.charAt(at + 2 + name.length))) {
-      return at;
-    }
-  }
-  return -1;
+function isAsciiAlpha(char: string): boolean {
+  return (char >= "a" && char <= "z") || (char >= "A" && char <= "Z");
 }
 
 function isTagNameEnd(char: string): boolean {
   return char === "/" || char === ">" || isHtmlSpace(char);
 }
 
+/** Lowercase ASCII letters only, as HTML does for tag and attribute names, so the length never changes. */
+function asciiLower(text: string): string {
+  return text.replace(/[A-Z]/g, (char) => String.fromCharCode(char.charCodeAt(0) + 32));
+}
+
+/** Make script text safe to place between `<script>` and `</script>`. */
+function scriptText(source: string): string {
+  return source.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
+}
+
+interface Tag {
+  /** ASCII-lowercased tag name. */
+  name: string;
+  /** Index of the `>` that ends the tag. */
+  end: number;
+  selfClosing: boolean;
+  /** Raw attribute values keyed by ASCII-lowercased name; the first of duplicate names wins, as in HTML. */
+  attributes: Map<string, string>;
+}
+
+const enum TagState {
+  BeforeAttributeName,
+  AttributeName,
+  AfterAttributeName,
+  BeforeAttributeValue,
+  UnquotedValue,
+  AfterQuotedValue,
+  SelfClosing,
+}
+
 /**
- * Index of the `>` that ends the start tag whose attributes begin at `from`,
- * or -1. A quoted attribute value is skipped whole, so a `>` or `<` inside
- * it does not end the tag.
+ * Read the start or end tag whose name begins at `from`, just after `<` or
+ * `</`, with the HTML tokenizer's tag name and attribute states: the name
+ * runs to the first whitespace, `/` or `>`; `=` starts a value only after an
+ * attribute name; and a quoted value is skipped whole, so a `>` inside it
+ * does not end the tag. Null when the input ends inside the tag.
  */
-function startTagEnd(html: string, from: number): number {
-  let afterEquals = false;
-  for (let at = from; at < html.length; at += 1) {
+function readTag(html: string, from: number): Tag | null {
+  let at = from;
+  while (at < html.length && !isTagNameEnd(html[at]!)) at += 1;
+  const name = asciiLower(html.slice(from, at));
+  const attributes = new Map<string, string>();
+  let state = TagState.BeforeAttributeName;
+  let nameStart = 0;
+  let valueStart = 0;
+  let current: string | null = null;
+  const startName = (end: number) => {
+    const attribute = asciiLower(html.slice(nameStart, end));
+    current = attributes.has(attribute) ? null : attribute;
+    if (current !== null) attributes.set(current, "");
+  };
+  const setValue = (start: number, end: number) => {
+    if (current !== null) attributes.set(current, html.slice(start, end));
+  };
+  const finish = (end: number, selfClosing: boolean): Tag => ({ name, end, selfClosing, attributes });
+  for (; at < html.length; at += 1) {
     const char = html[at]!;
-    if (char === ">") return at;
-    if (char === "=") {
-      afterEquals = true;
+    switch (state) {
+      case TagState.BeforeAttributeName:
+        if (isHtmlSpace(char)) break;
+        if (char === "/") state = TagState.SelfClosing;
+        else if (char === ">") return finish(at, false);
+        else {
+          // Any other character, `=` included, starts an attribute name.
+          nameStart = at;
+          state = TagState.AttributeName;
+        }
+        break;
+      case TagState.AttributeName:
+        if (isTagNameEnd(char)) {
+          startName(at);
+          state = TagState.AfterAttributeName;
+          at -= 1;
+        } else if (char === "=") {
+          startName(at);
+          state = TagState.BeforeAttributeValue;
+        }
+        break;
+      case TagState.AfterAttributeName:
+        if (isHtmlSpace(char)) break;
+        if (char === "/") state = TagState.SelfClosing;
+        else if (char === "=") state = TagState.BeforeAttributeValue;
+        else if (char === ">") return finish(at, false);
+        else {
+          nameStart = at;
+          state = TagState.AttributeName;
+        }
+        break;
+      case TagState.BeforeAttributeValue:
+        if (isHtmlSpace(char)) break;
+        if (char === '"' || char === "'") {
+          const close = html.indexOf(char, at + 1);
+          if (close === -1) return null;
+          setValue(at + 1, close);
+          at = close;
+          state = TagState.AfterQuotedValue;
+        } else if (char === ">") return finish(at, false);
+        else {
+          valueStart = at;
+          state = TagState.UnquotedValue;
+        }
+        break;
+      case TagState.UnquotedValue:
+        if (isHtmlSpace(char)) {
+          setValue(valueStart, at);
+          state = TagState.BeforeAttributeName;
+        } else if (char === ">") {
+          setValue(valueStart, at);
+          return finish(at, false);
+        }
+        break;
+      case TagState.AfterQuotedValue:
+        if (isHtmlSpace(char)) state = TagState.BeforeAttributeName;
+        else if (char === "/") state = TagState.SelfClosing;
+        else if (char === ">") return finish(at, false);
+        else {
+          state = TagState.BeforeAttributeName;
+          at -= 1;
+        }
+        break;
+      case TagState.SelfClosing:
+        if (char === ">") return finish(at, true);
+        state = TagState.BeforeAttributeName;
+        at -= 1;
+        break;
+    }
+  }
+  return null;
+}
+
+/** Whether an end tag for `name` (any ASCII case), followed by whitespace, `/` or `>`, starts at `at`. */
+function isEndTagOf(html: string, at: number, name: string): boolean {
+  return (
+    html.startsWith("</", at) &&
+    asciiLower(html.slice(at + 2, at + 2 + name.length)) === name &&
+    isTagNameEnd(html.charAt(at + 2 + name.length))
+  );
+}
+
+/** Index of the end tag that closes a raw-text or RCDATA element named `name` whose content starts at `from`, or -1. */
+function rawTextEnd(html: string, name: string, from: number): number {
+  for (let at = html.indexOf("</", from); at !== -1; at = html.indexOf("</", at + 2)) {
+    if (isEndTagOf(html, at, name)) return at;
+  }
+  return -1;
+}
+
+/**
+ * Index of the `</script` that closes a script whose content starts at
+ * `from`, or -1. Follows HTML's script data states: after `<!--`, a nested
+ * `<script` makes the next `</script` belong to it, until `-->`.
+ */
+function scriptEnd(html: string, from: number): number {
+  let state: "data" | "escaped" | "doubleEscaped" = "data";
+  let dashes = 0;
+  for (let at = from; at < html.length; at += 1) {
+    if (state === "data") {
+      at = html.indexOf("<", at);
+      if (at === -1) return -1;
+      if (isEndTagOf(html, at, "script")) return at;
+      if (html.startsWith("<!--", at)) {
+        state = "escaped";
+        dashes = 2;
+        at += 3;
+      }
       continue;
     }
-    if (afterEquals && (char === '"' || char === "'")) {
-      const close = html.indexOf(char, at + 1);
-      if (close === -1) return -1;
-      at = close;
-      afterEquals = false;
+    const char = html[at]!;
+    if (char === "-") {
+      dashes += 1;
       continue;
     }
-    if (!isHtmlSpace(char)) afterEquals = false;
+    if (char === ">" && dashes >= 2) {
+      state = "data";
+      dashes = 0;
+      continue;
+    }
+    dashes = 0;
+    if (char !== "<") continue;
+    if (state === "escaped") {
+      if (isEndTagOf(html, at, "script")) return at;
+      if (asciiLower(html.slice(at + 1, at + 7)) === "script" && isTagNameEnd(html.charAt(at + 7))) {
+        state = "doubleEscaped";
+        at += 7;
+      }
+    } else if (isEndTagOf(html, at, "script")) {
+      state = "escaped";
+      at += 8;
+    }
   }
   return -1;
 }
@@ -106,6 +242,20 @@ function commentEnd(html: string, at: number): number {
   return -1;
 }
 
+/** Elements whose content HTML reads as text up to their own end tag, so anything that looks like a tag inside them is not one. */
+const RAW_TEXT_ELEMENTS = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
+
+/** HTML start tags that end SVG or MathML content and are then read as HTML (`font` only with color, face or size). */
+const FOREIGN_BREAKOUT = new Set(
+  "b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var".split(" "),
+);
+
+/** SVG and MathML elements whose child start tags HTML reads as HTML again. */
+const INTEGRATION_POINTS = new Set(["foreignobject", "desc", "title", "mi", "mo", "mn", "ms", "mtext", "annotation-xml"]);
+
+/** Start tags whose meaning inside `<select>` differs between parsers that follow the older and the current HTML select rules. */
+const SELECT_AMBIGUOUS = new Set([...RAW_TEXT_ELEMENTS, "plaintext", "svg", "math"].filter((name) => name !== "script" && name !== "textarea"));
+
 /** Whether `html` mentions the run's client at all; pages that do not are never parsed. */
 export function mentionsRun(html: string, run: string): boolean {
   return html.includes(`${run}.live.js`) || html.includes("data-bb-live");
@@ -119,23 +269,36 @@ export interface Inlined {
 }
 
 /**
- * Replace each top-level `<script src="<run>.live.js"></script>` and each
- * existing `data-bb-live="<run>"` block in `html` with an inline block
- * holding `client`. One linear pass that tokenizes the way HTML does for
- * what matters here: comments (including `<!-->` and `--!>`), `<!...>` and
- * `<?...>` declarations, end tags, quoted attribute values, and the content
- * of script, style, textarea, title and the other raw-text elements are all
- * skipped whole, and `<plaintext>` ends the scan. So text that only looks
- * like a marker is never replaced. A start tag's attributes are read only up
- * to MAX_TAG_CHARS. The pass stops as soon as the output would exceed
- * `maxLength` characters, without building it.
+ * Replace each `<script src="<run>.live.js"></script>` and each existing
+ * `data-bb-live="<run>"` block in `html` with an inline block holding
+ * `client`.
+ *
+ * One linear pass that tokenizes as HTML does wherever that decides what is a
+ * tag: comments (with `<!-->` and `--!>`), declarations, attribute states in
+ * start and end tags, the content of script (with its escape states), style,
+ * textarea, title and the other raw-text elements, and SVG and MathML content
+ * (with CDATA sections), where nothing is replaced. The pass stops, keeping
+ * what it has replaced so far, wherever parsers could disagree on what
+ * follows: `<plaintext>`, an HTML start tag inside an SVG or
+ * MathML integration point, an end tag that closes foreign content through
+ * an HTML element, and raw-text or foreign start tags inside `<select>`. So
+ * text that only looks like a marker is never replaced. A page that mentions a
+ * `<frameset>` start tag, which can discard the body before it, is returned
+ * unchanged,
+ * and so is one whose output would exceed `maxLength` characters, as soon as
+ * that is known.
  */
 export function inlineClient(html: string, run: string, client: string, maxLength = Number.POSITIVE_INFINITY): Inlined {
+  // A frameset can discard the body parsed before it, blocks included, even past where the scan stops.
+  if (/<frameset[\t\n\f\r />]/i.test(html)) return { html, blocks: 0, tooLarge: false };
   const block = `<script data-bb-live="${run}">\n${scriptText(client)}\n</script>`;
   const parts: string[] = [];
   let copied = 0;
   let length = 0;
   let blocks = 0;
+  /** Open SVG and MathML elements, innermost last; empty in HTML content. */
+  const foreign: string[] = [];
+  let inSelect = false;
   let at = html.indexOf("<");
   while (at !== -1) {
     const next = html.charAt(at + 1);
@@ -145,43 +308,83 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
       at = html.indexOf("<", end);
       continue;
     }
-    if (next === "!" || next === "?" || next === "/") {
+    if (foreign.length > 0 && html.startsWith("<![CDATA[", at)) {
+      const end = html.indexOf("]]>", at + 9);
+      if (end === -1) break;
+      at = html.indexOf("<", end + 3);
+      continue;
+    }
+    if (next === "!" || next === "?" || (next === "/" && !isAsciiAlpha(html.charAt(at + 2)))) {
       const end = html.indexOf(">", at + 2);
       if (end === -1) break;
       at = html.indexOf("<", end + 1);
       continue;
     }
-    const name = /^[A-Za-z][^\t\n\f\r />]*/.exec(html.slice(at + 1, at + 33))?.[0]?.toLowerCase();
-    if (name === undefined) {
+    if (next === "/") {
+      const tag = readTag(html, at + 2);
+      if (tag === null) break;
+      if (foreign.length > 0) {
+        if (tag.name === "br" || tag.name === "p") foreign.length = 0;
+        else {
+          const open = foreign.lastIndexOf(tag.name);
+          if (open === -1) break;
+          foreign.length = open;
+        }
+      } else if (tag.name === "select") inSelect = false;
+      at = html.indexOf("<", tag.end + 1);
+      continue;
+    }
+    if (!isAsciiAlpha(next)) {
       at = html.indexOf("<", at + 1);
       continue;
     }
-    const tagEnd = startTagEnd(html, at + 1 + name.length);
-    if (tagEnd === -1) break;
+    const tag = readTag(html, at + 1);
+    if (tag === null) break;
+    const { name } = tag;
+    if (foreign.length > 0) {
+      const breaksOut =
+        FOREIGN_BREAKOUT.has(name) ||
+        (name === "font" && (tag.attributes.has("color") || tag.attributes.has("face") || tag.attributes.has("size")));
+      if (INTEGRATION_POINTS.has(foreign[foreign.length - 1]!)) break;
+      if (!breaksOut) {
+        if (!tag.selfClosing) foreign.push(name);
+        at = html.indexOf("<", tag.end + 1);
+        continue;
+      }
+      // The tag closes all open foreign content and is then read as HTML.
+      foreign.length = 0;
+    }
     if (name === "plaintext") break;
-    if (!RAW_TEXT_ELEMENTS.has(name)) {
-      at = html.indexOf("<", tagEnd + 1);
+    if (inSelect && SELECT_AMBIGUOUS.has(name)) break;
+    // A `<select>` inside one closes it; other tags that may close it are treated as if they do not.
+    if (name === "select") inSelect = !inSelect;
+    if (name === "svg" || name === "math") {
+      if (!tag.selfClosing) foreign.push(name);
+      at = html.indexOf("<", tag.end + 1);
       continue;
     }
-    const close = closingTag(html, name, tagEnd + 1);
+    if (!RAW_TEXT_ELEMENTS.has(name)) {
+      at = html.indexOf("<", tag.end + 1);
+      continue;
+    }
+    const close = name === "script" ? scriptEnd(html, tag.end + 1) : rawTextEnd(html, name, tag.end + 1);
     if (close === -1) break;
-    const closeEnd = html.indexOf(">", close + 2 + name.length);
-    if (closeEnd === -1) break;
-    if (name === "script" && tagEnd - at <= MAX_TAG_CHARS) {
-      const attrs = attributes(html.slice(at + 7, tagEnd));
-      const src = attrs.get("src");
+    const closeTag = readTag(html, close + 2);
+    if (closeTag === null) break;
+    if (name === "script") {
+      const src = tag.attributes.get("src");
       const ours =
-        attrs.get("data-bb-live") === run ||
-        ((src === `${run}.live.js` || src === `./${run}.live.js`) && /^[\t\n\f\r ]*$/.test(html.slice(tagEnd + 1, close)));
+        tag.attributes.get("data-bb-live") === run ||
+        ((src === `${run}.live.js` || src === `./${run}.live.js`) && /^[\t\n\f\r ]*$/.test(html.slice(tag.end + 1, close)));
       if (ours) {
         length += at - copied + block.length;
-        if (length + (html.length - closeEnd - 1) > maxLength) return { html, blocks: 0, tooLarge: true };
+        if (length + (html.length - closeTag.end - 1) > maxLength) return { html, blocks: 0, tooLarge: true };
         parts.push(html.slice(copied, at), block);
-        copied = closeEnd + 1;
+        copied = closeTag.end + 1;
         blocks += 1;
       }
     }
-    at = html.indexOf("<", closeEnd + 1);
+    at = html.indexOf("<", closeTag.end + 1);
   }
   if (blocks === 0) return { html, blocks, tooLarge: false };
   parts.push(html.slice(copied));
