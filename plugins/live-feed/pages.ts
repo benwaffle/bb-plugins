@@ -254,7 +254,7 @@ const FOREIGN_BREAKOUT = new Set(
 const INTEGRATION_POINTS = new Set(["foreignobject", "desc", "title", "mi", "mo", "mn", "ms", "mtext", "annotation-xml"]);
 
 /** Start tags whose meaning inside `<select>` differs between parsers that follow the older and the current HTML select rules. */
-const SELECT_AMBIGUOUS = new Set([...RAW_TEXT_ELEMENTS, "plaintext", "svg", "math"].filter((name) => name !== "script" && name !== "textarea"));
+const SELECT_AMBIGUOUS = new Set([...RAW_TEXT_ELEMENTS, "plaintext", "svg", "math", "template"].filter((name) => name !== "script" && name !== "textarea"));
 
 /** Whether `html` mentions the run's client at all; pages that do not are never parsed. */
 export function mentionsRun(html: string, run: string): boolean {
@@ -266,6 +266,16 @@ export interface Inlined {
   blocks: number;
   /** Set when the result would pass `maxLength`; `html` is then the input unchanged. */
   tooLarge: boolean;
+  /** Set when the page has a `<frameset>` start tag; `html` is then the input unchanged. */
+  frameset: boolean;
+  /** Where and why the scan stopped before the end of the page, or null; blocks before that point are still replaced. */
+  stopped: string | null;
+}
+
+function lineAt(html: string, at: number): number {
+  let line = 1;
+  for (let newline = html.indexOf("\n"); newline !== -1 && newline < at; newline = html.indexOf("\n", newline + 1)) line += 1;
+  return line;
 }
 
 /**
@@ -281,7 +291,9 @@ export interface Inlined {
  * what it has replaced so far, wherever parsers could disagree on what
  * follows: `<plaintext>`, an HTML start tag inside an SVG or
  * MathML integration point, an end tag that closes foreign content through
- * an HTML element, and raw-text or foreign start tags inside `<select>`. So
+ * an HTML element, raw-text, foreign or template start tags inside
+ * `<select>`, and `<col>` or `<colgroup>` inside `<template>`, after which
+ * the parser ignores script, style and textarea start tags. So
  * text that only looks like a marker is never replaced. A page that mentions a
  * `<frameset>` start tag, which can discard the body before it, is returned
  * unchanged,
@@ -290,7 +302,7 @@ export interface Inlined {
  */
 export function inlineClient(html: string, run: string, client: string, maxLength = Number.POSITIVE_INFINITY): Inlined {
   // A frameset can discard the body parsed before it, blocks included, even past where the scan stops.
-  if (/<frameset[\t\n\f\r />]/i.test(html)) return { html, blocks: 0, tooLarge: false };
+  if (/<frameset[\t\n\f\r />]/i.test(html)) return { html, blocks: 0, tooLarge: false, frameset: true, stopped: null };
   const block = `<script data-bb-live="${run}">\n${scriptText(client)}\n</script>`;
   const parts: string[] = [];
   let copied = 0;
@@ -299,38 +311,60 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
   /** Open SVG and MathML elements, innermost last; empty in HTML content. */
   const foreign: string[] = [];
   let inSelect = false;
+  /** Open `<template>` elements in HTML content. */
+  let templates = 0;
+  let stopped: string | null = null;
   let at = html.indexOf("<");
+  const stop = (reason: string) => {
+    stopped = `${reason}, at line ${lineAt(html, at)}`;
+  };
   while (at !== -1) {
     const next = html.charAt(at + 1);
     if (html.startsWith("<!--", at)) {
       const end = commentEnd(html, at);
-      if (end === -1) break;
+      if (end === -1) {
+        stop("the page ends inside a comment");
+        break;
+      }
       at = html.indexOf("<", end);
       continue;
     }
     if (foreign.length > 0 && html.startsWith("<![CDATA[", at)) {
       const end = html.indexOf("]]>", at + 9);
-      if (end === -1) break;
+      if (end === -1) {
+        stop("the page ends inside a CDATA section");
+        break;
+      }
       at = html.indexOf("<", end + 3);
       continue;
     }
     if (next === "!" || next === "?" || (next === "/" && !isAsciiAlpha(html.charAt(at + 2)))) {
       const end = html.indexOf(">", at + 2);
-      if (end === -1) break;
+      if (end === -1) {
+        stop("the page ends inside a declaration");
+        break;
+      }
       at = html.indexOf("<", end + 1);
       continue;
     }
     if (next === "/") {
       const tag = readTag(html, at + 2);
-      if (tag === null) break;
+      if (tag === null) {
+        stop("the page ends inside an end tag");
+        break;
+      }
       if (foreign.length > 0) {
         if (tag.name === "br" || tag.name === "p") foreign.length = 0;
         else {
           const open = foreign.lastIndexOf(tag.name);
-          if (open === -1) break;
+          if (open === -1) {
+            stop(`</${tag.name}> could close SVG or MathML content through an HTML element`);
+            break;
+          }
           foreign.length = open;
         }
       } else if (tag.name === "select") inSelect = false;
+      else if (tag.name === "template" && templates > 0) templates -= 1;
       at = html.indexOf("<", tag.end + 1);
       continue;
     }
@@ -339,13 +373,20 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
       continue;
     }
     const tag = readTag(html, at + 1);
-    if (tag === null) break;
+    if (tag === null) {
+      stop("the page ends inside a start tag");
+      break;
+    }
     const { name } = tag;
     if (foreign.length > 0) {
       const breaksOut =
         FOREIGN_BREAKOUT.has(name) ||
         (name === "font" && (tag.attributes.has("color") || tag.attributes.has("face") || tag.attributes.has("size")));
-      if (INTEGRATION_POINTS.has(foreign[foreign.length - 1]!)) break;
+      const parent = foreign[foreign.length - 1]!;
+      if (INTEGRATION_POINTS.has(parent)) {
+        stop(`<${name}> inside SVG or MathML <${parent}>, which reads HTML again`);
+        break;
+      }
       if (!breaksOut) {
         if (!tag.selfClosing) foreign.push(name);
         at = html.indexOf("<", tag.end + 1);
@@ -354,8 +395,20 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
       // The tag closes all open foreign content and is then read as HTML.
       foreign.length = 0;
     }
-    if (name === "plaintext") break;
-    if (inSelect && SELECT_AMBIGUOUS.has(name)) break;
+    if (name === "plaintext") {
+      stop("<plaintext>");
+      break;
+    }
+    if (inSelect && SELECT_AMBIGUOUS.has(name)) {
+      stop(`<${name}> inside <select>`);
+      break;
+    }
+    if (templates > 0 && (name === "col" || name === "colgroup")) {
+      stop(`<${name}> inside <template>`);
+      break;
+    }
+    // Counted even when self-closing, which HTML ignores for template.
+    if (name === "template") templates += 1;
     // A `<select>` inside one closes it; other tags that may close it are treated as if they do not.
     if (name === "select") inSelect = !inSelect;
     if (name === "svg" || name === "math") {
@@ -368,9 +421,15 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
       continue;
     }
     const close = name === "script" ? scriptEnd(html, tag.end + 1) : rawTextEnd(html, name, tag.end + 1);
-    if (close === -1) break;
+    if (close === -1) {
+      stop(`the page ends inside <${name}>`);
+      break;
+    }
     const closeTag = readTag(html, close + 2);
-    if (closeTag === null) break;
+    if (closeTag === null) {
+      stop(`the page ends inside </${name}>`);
+      break;
+    }
     if (name === "script") {
       const src = tag.attributes.get("src");
       const ours =
@@ -378,7 +437,7 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
         ((src === `${run}.live.js` || src === `./${run}.live.js`) && /^[\t\n\f\r ]*$/.test(html.slice(tag.end + 1, close)));
       if (ours) {
         length += at - copied + block.length;
-        if (length + (html.length - closeTag.end - 1) > maxLength) return { html, blocks: 0, tooLarge: true };
+        if (length + (html.length - closeTag.end - 1) > maxLength) return { html, blocks: 0, tooLarge: true, frameset: false, stopped: null };
         parts.push(html.slice(copied, at), block);
         copied = closeTag.end + 1;
         blocks += 1;
@@ -386,9 +445,9 @@ export function inlineClient(html: string, run: string, client: string, maxLengt
     }
     at = html.indexOf("<", closeTag.end + 1);
   }
-  if (blocks === 0) return { html, blocks, tooLarge: false };
+  if (blocks === 0) return { html, blocks, tooLarge: false, frameset: false, stopped };
   parts.push(html.slice(copied));
-  return { html: parts.join(""), blocks, tooLarge: false };
+  return { html: parts.join(""), blocks, tooLarge: false, frameset: false, stopped };
 }
 
 interface RegularFile {
@@ -461,13 +520,20 @@ async function rewritePage(
   run: string,
   client: string,
   name: string,
-): Promise<boolean> {
+): Promise<PageOutcome> {
   const file = path.join(directory, name);
   const read = await readRegularFile(file, MAX_PAGE_BYTES);
-  if (read === null || !mentionsRun(read.text, run)) return false;
+  if (read === null) return { rewritten: false, note: "not a regular file of at most 5 MiB" };
+  if (!mentionsRun(read.text, run)) return { rewritten: false, note: null };
   const result = inlineClient(read.text, run, client, MAX_PAGE_BYTES);
-  if (result.tooLarge || result.blocks === 0 || result.html === read.text) return false;
-  if (Buffer.byteLength(result.html) > MAX_PAGE_BYTES) return false;
+  if (result.frameset) return { rewritten: false, note: "has a <frameset>, which can drop the body before it" };
+  const tooLarge = { rewritten: false, note: "would pass 5 MiB with the client inline" };
+  if (result.tooLarge || Buffer.byteLength(result.html) > MAX_PAGE_BYTES) return tooLarge;
+  const stopped = result.stopped === null ? null : `stopped early (${result.stopped}); no script tag after that point was inlined`;
+  if (result.blocks === 0) {
+    return { rewritten: false, note: stopped ?? `has no <script src="${run}.live.js"></script> that HTML would run` };
+  }
+  if (result.html === read.text) return { rewritten: false, note: stopped };
   const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   // The rewritten page holds the run's key, so only its owner may read it.
   const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -480,14 +546,32 @@ async function rewritePage(
     // The directory or page could have been swapped while it was rewritten.
     if (!(await unchanged(directory, realDirectory, file, read))) {
       await rm(temporary, { force: true });
-      return false;
+      return { rewritten: false, note: "changed while it was being rewritten" };
     }
     await rename(temporary, file);
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
   }
-  return true;
+  return { rewritten: true, note: stopped };
+}
+
+interface PageOutcome {
+  rewritten: boolean;
+  /** Why the page was left alone or only partly inlined; null when there is nothing to report. */
+  note: string | null;
+}
+
+export interface PageNote {
+  page: string;
+  note: string;
+}
+
+export interface InlinedPages {
+  /** Pages rewritten with the client. */
+  pages: string[];
+  /** Pages that mention the run but were left alone or only partly inlined, with the reason. */
+  notes: PageNote[];
 }
 
 /**
@@ -495,19 +579,22 @@ async function rewritePage(
  * already carries the run's client. Symlinks, non-files, pages that cannot
  * be read and pages that would grow past MAX_PAGE_BYTES are left alone, each
  * on its own, so one bad page does not stop the rest. Returns the pages
- * rewritten.
+ * rewritten and a note for each page left alone or only partly inlined.
  */
-export async function inlineIntoPages(directory: string, run: string, client: string): Promise<string[]> {
+export async function inlineIntoPages(directory: string, run: string, client: string): Promise<InlinedPages> {
   const realDirectory = await plainRealDirectory(directory);
   if (realDirectory === null) throw new Error("the live directory does not resolve inside its parent");
-  const rewritten: string[] = [];
+  const pages: string[] = [];
+  const notes: PageNote[] = [];
   for (const name of (await readdir(directory)).sort()) {
     if (name.startsWith(".") || !PAGE_EXTENSIONS.has(path.extname(name).toLowerCase())) continue;
     try {
-      if (await rewritePage(directory, realDirectory, run, client, name)) rewritten.push(name);
-    } catch {
-      // Skipped: unreadable, or changed underneath the rewrite.
+      const outcome = await rewritePage(directory, realDirectory, run, client, name);
+      if (outcome.rewritten) pages.push(name);
+      if (outcome.note !== null) notes.push({ page: name, note: outcome.note });
+    } catch (error) {
+      notes.push({ page: name, note: `could not be rewritten: ${(error as NodeJS.ErrnoException).code ?? "error"}` });
     }
   }
-  return rewritten;
+  return { pages, notes };
 }

@@ -202,7 +202,7 @@ describe("bb live page", () => {
     const inlined = await cli("page", "build");
     expect(inlined.exitCode).toBe(0);
     expect(inlined.stdout).toContain("build.html");
-    expect(inlined.stdout).not.toContain("linked.html");
+    expect(inlined.stdout).toContain("linked.html: not a regular file");
     expect(inlined.stdout).not.toContain(key);
     let html = await readFile(page, "utf8");
     expect(html).not.toContain("build.live.js");

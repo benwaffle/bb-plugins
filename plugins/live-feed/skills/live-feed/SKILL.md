@@ -54,7 +54,10 @@ written, without polling, and works the same when bb runs on a remote machine.
    change the page, write the whole file again with the
    `<script src="build.live.js"></script>` tag and run `bb live page build`
    again. A later `bb live init` and the end of the run update the inline copy
-   for you.
+   for you. If it prints a line for your page (for example that it stopped
+   early at a line), the page was left alone or only partly inlined: put the
+   script tag before the markup it names, or simplify that markup, and run
+   it again.
 
 3. Show the page as its own block in your reply, before the long command
    starts, so the user can watch it from the beginning:
