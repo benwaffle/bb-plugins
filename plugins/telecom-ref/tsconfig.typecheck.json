@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "zod": ["./node_modules/zod", "../../node_modules/zod"],
+      "zod/*": ["./node_modules/zod/*", "../../node_modules/zod/*"]
+    }
+  }
+}
