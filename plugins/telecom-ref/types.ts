@@ -193,6 +193,50 @@ export interface ServiceApi {
   notifications: ApiNotification[];
 }
 
+/** A query, header, path, or cookie parameter. */
+export interface ApiParameter {
+  name: string;
+  in: string;
+  /** The schema as a type label: "Supi", "boolean", "array(NfType)". */
+  type: string;
+  required?: boolean;
+  /** The media type, for a parameter carried as content ("application/json"). */
+  media?: string;
+  /** Schema keys in components.schemas the type names. */
+  refs?: string[];
+  values?: string[];
+  limits?: SchemaLimits;
+  description?: string;
+}
+
+/** Constraints a schema states: format, pattern, minimum, maximum, minLength, maxItems, default, ... */
+export type SchemaLimits = Record<string, string | number | boolean>;
+
+/** One body of a request or response. */
+export interface ApiBody {
+  media: string;
+  /** "Nssai", "multipart/related (SmContextCreateData + 3 binary parts)", "binary". */
+  label: string;
+  refs?: string[];
+}
+
+export interface ApiHeader {
+  name: string;
+  type: string;
+  required?: boolean;
+  description?: string;
+}
+
+/** One response status. A shared response is `ref` to components.responses; the rest is then in the pool. */
+export interface ApiResponse {
+  /** "200", "4XX", or "default". */
+  status: string;
+  ref?: string;
+  description?: string;
+  bodies?: ApiBody[];
+  headers?: ApiHeader[];
+}
+
 export interface ApiOperation {
   method: string;
   /** Relative to the base URI: "/{supi}/am-data". */
@@ -207,6 +251,12 @@ export interface ApiOperation {
   /** The custom operation name ("modify") when the path is a custom operation. */
   custom: string | null;
   callbacks: ApiCallback[];
+  /** Path, query, and header parameters, in file order. */
+  parameters: ApiParameter[];
+  requestBodies: ApiBody[];
+  requestRequired: boolean;
+  /** Every status the operation declares, in file order. */
+  responses: ApiResponse[];
 }
 
 export interface ApiCallback {
@@ -215,6 +265,56 @@ export interface ApiCallback {
   /** The callback URI expression: "{$request.body#/callbackReference}". */
   uri: string;
   request: string[];
+  requestBodies: ApiBody[];
+  responses: ApiResponse[];
+}
+
+/** A property of an object schema. */
+export interface SchemaProp {
+  name: string;
+  type: string;
+  required?: boolean;
+  nullable?: boolean;
+  refs?: string[];
+  values?: string[];
+  limits?: SchemaLimits;
+  description?: string;
+}
+
+/** A schema from an OpenAPI file's components, described once. */
+export interface SchemaDef {
+  kind: "object" | "enum" | "alt" | "scalar" | "array" | "map";
+  type: string;
+  description?: string;
+  limits?: SchemaLimits;
+  nullable?: boolean;
+  /** Enum values. */
+  values?: string[];
+  /** An enum that also accepts other strings (anyOf with a free string). */
+  open?: boolean;
+  /** "oneOf", "anyOf", or "allOf" for an alternative schema. */
+  combine?: string;
+  of?: string[];
+  props?: SchemaProp[];
+  /** Required property names the schema lists but does not define. */
+  required?: string[];
+  refs?: string[];
+}
+
+export interface SharedResponse {
+  description?: string;
+  bodies?: ApiBody[];
+  headers?: ApiHeader[];
+}
+
+/** The schemas and shared responses the APIs reach, from data/components.json. */
+export interface Components {
+  /** The spec and version each OpenAPI file is shipped in. */
+  files: Record<string, { doc: string; version: string }>;
+  /** By "<file>#<Name>"; an inline object is "<owner key>/<property>". */
+  schemas: Record<string, SchemaDef>;
+  /** By "<file>#<status>". */
+  responses: Record<string, SharedResponse>;
 }
 
 export interface ApiNotification {
@@ -530,5 +630,6 @@ export interface RawDataset {
   pfcpMessages: PfcpMessageEntity[];
   pfcpIes: PfcpIeEntity[];
   pfcpCauses: PfcpCauseEntity[];
+  components: Components;
   search: SearchDoc[];
 }

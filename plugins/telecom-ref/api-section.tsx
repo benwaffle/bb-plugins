@@ -1,7 +1,8 @@
 import { Fragment, useState } from "react";
 import { apiRows, callbackRows, pathShape, type ApiRow } from "./api";
 import type { Dataset } from "./dataset";
-import type { ServiceApi, ServiceEntity } from "./types";
+import { bodyText, parameterLine, resolveResponse, SCHEMA_BRIEF, SCHEMA_FULL, schemaLines } from "./schema";
+import type { ApiBody, ApiResponse, Components, ServiceApi, ServiceEntity } from "./types";
 import { EntityLink, SECTION_HEADING, SpecPill } from "./ui";
 
 const TH = "py-1.5 pr-4 text-left text-xs font-normal text-muted-foreground";
@@ -22,26 +23,88 @@ function bodies(labels: readonly string[]): string {
   return labels.length > 0 ? labels.join(" | ") : "none";
 }
 
-function OperationDetail({ row }: { row: ApiRow }) {
+/** A body's name and media type; its schema attributes open below it. */
+function BodyView({ body, components }: { body: ApiBody; components: Components }) {
+  const [full, setFull] = useState(false);
+  const refs = body.refs ?? [];
+  return (
+    <div className="space-y-1">
+      <div className="font-mono break-all text-foreground">{bodyText(body)}</div>
+      {refs.map((ref) => (
+        <details key={ref} className="rounded border border-border/60 px-2 py-1">
+          <summary className="cursor-pointer text-muted-foreground">Schema contents</summary>
+          <pre className="mt-1 overflow-x-auto font-mono text-[11px] leading-snug whitespace-pre text-foreground">
+            {schemaLines(components, ref, full ? SCHEMA_FULL : SCHEMA_BRIEF).join("\n")}
+          </pre>
+          <button type="button" className="mt-1 text-[11px] text-muted-foreground underline" onClick={() => setFull(!full)}>
+            {full ? "Fewer levels" : "Open nested schemas"}
+          </button>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+function ResponseView({ response, components }: { response: ApiResponse; components: Components }) {
+  const resolved = resolveResponse(components, response);
+  return (
+    <li className="space-y-1">
+      <div>
+        <span className="font-mono font-semibold text-foreground">{resolved.status}</span>
+        {resolved.description ? <span className="text-muted-foreground"> {resolved.description}</span> : null}
+      </div>
+      {resolved.bodies?.map((body) => <BodyView key={`${body.media}${body.label}`} body={body} components={components} />)}
+      {resolved.headers?.map((header) => (
+        <div key={header.name} className="font-mono text-muted-foreground">
+          header {header.name}: {header.type}
+          {header.required ? ", required" : ""}
+        </div>
+      ))}
+    </li>
+  );
+}
+
+function OperationDetail({ row, components }: { row: ApiRow; components: Components }) {
   const { operation } = row;
   const facts: Array<[string, string]> = [
     ["URI", `${row.api.baseUri}${operation.path}`],
     ["operationId", operation.operationId ?? "—"],
-    ["Request body", bodies(operation.request)],
-    ["Success", operation.success.join(", ") || "—"],
-    ["Response body", bodies(operation.response)],
   ];
   if (operation.custom) facts.push(["Custom operation", `${operation.custom} (RPC-style ${operation.method}, TS 29.501 §4.6.1.2)`]);
   for (const callback of operation.callbacks) facts.push([`Callback ${callback.name}`, `${callback.method} ${callback.uri} · ${bodies(callback.request)}`]);
   return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 py-2 text-xs">
-      {facts.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="min-w-0 font-mono break-all text-foreground">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="space-y-3 py-2 text-xs">
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+        {facts.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 font-mono break-all text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="space-y-1">
+        <h4 className="text-muted-foreground">Parameters{operation.parameters.length === 0 ? ": none" : ""}</h4>
+        <ul className="space-y-0.5 font-mono break-all text-foreground">
+          {operation.parameters.map((parameter) => (
+            <li key={`${parameter.in}/${parameter.name}`}>{parameterLine(components, parameter).slice(2)}</li>
+          ))}
+        </ul>
+      </div>
+      <div className="space-y-1">
+        <h4 className="text-muted-foreground">Request body{operation.requestBodies.length === 0 ? ": none" : operation.requestRequired ? " (required)" : ""}</h4>
+        {operation.requestBodies.map((body) => (
+          <BodyView key={`${body.media}${body.label}`} body={body} components={components} />
+        ))}
+      </div>
+      <div className="space-y-1">
+        <h4 className="text-muted-foreground">Responses</h4>
+        <ul className="space-y-2">
+          {operation.responses.map((response) => (
+            <ResponseView key={response.status} response={response} components={components} />
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -55,7 +118,7 @@ function matches(row: ApiRow, filter: string): boolean {
 }
 
 /** One API: base URI and source, then every method and path with its stage-2 operation; a row opens its details. */
-function ApiTable({ service, api }: { service: ServiceEntity; api: ServiceApi }) {
+function ApiTable({ service, api, components }: { service: ServiceEntity; api: ServiceApi; components: Components }) {
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const rows = apiRows(service, api);
@@ -126,7 +189,7 @@ function ApiTable({ service, api }: { service: ServiceEntity; api: ServiceApi })
                   <tr className="border-b border-border/50">
                     <td />
                     <td colSpan={3} className="pr-0">
-                      <OperationDetail row={row} />
+                      <OperationDetail row={row} components={components} />
                     </td>
                   </tr>
                 ) : null}
@@ -189,7 +252,7 @@ export function ServiceApis({ entity, dataset }: { entity: ServiceEntity; datase
   return (
     <>
       {entity.apis.map((api) => (
-        <ApiTable key={api.file} service={entity} api={api} />
+        <ApiTable key={api.file} service={entity} api={api} components={dataset.components} />
       ))}
       {via.map((operation) => (
         <p key={operation.name} className="text-sm text-muted-foreground">

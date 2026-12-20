@@ -2,7 +2,8 @@ import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb
 import { z } from "zod";
 import { bundledDataset, entityKind, GTP_VERSIONS, KINDS, type Dataset } from "./dataset";
 import { DIAGRAMS, diagramById, diagramRefsText, diagramText, roamingRoles } from "./diagrams";
-import { API_ROW_LIMIT, apiRows, apiTable, DETAIL_MATCH_LIMIT, matchOperations, operationDetail, type OperationMatch } from "./api";
+import { resolveResponse, schemaLines, SCHEMA_BRIEF, SCHEMA_FULL } from "./schema";
+import { API_ROW_LIMIT, apiRows, apiTable, DETAIL_MATCH_LIMIT, matchOperations, operationDetail, operationsUsing, type OperationMatch } from "./api";
 import { formatEntity, formatHit, specLabel } from "./format";
 import { normalize, resolve, search, type SearchFilters } from "./search";
 import type { Entity, EntityKind, ServiceEntity } from "./types";
@@ -86,9 +87,10 @@ export function entityText(entity: Entity, dataset: Dataset, pluginId: string, d
 }
 
 /** Matching SBI operations as `search --json` prints them. */
-function operationJson(match: OperationMatch): object {
+function operationJson(match: OperationMatch, dataset: Dataset): object {
+  if (match.kind === "schema") return match.keys.map((key) => ({ key, ...dataset.components.schemas[key] }));
   if (match.kind === "stage2") return { service: match.service.id, operation: match.operation };
-  return match.rows.map((row) => ({ service: row.service.id, api: row.api.name ?? row.api.file, baseUri: row.api.baseUri, stage2: row.stage2, ...row.operation }));
+  return match.rows.map((row) => ({ service: row.service.id, api: row.api.name ?? row.api.file, baseUri: row.api.baseUri, stage2: row.stage2, ...row.operation, responses: row.operation.responses.map((response) => resolveResponse(dataset.components, response)) }));
 }
 
 /** Whether a service passes a lookup's interface and protocol filters. */
@@ -97,8 +99,13 @@ function serviceFilter(filters: SearchFilters): (service: ServiceEntity) => bool
     (!filters.interface || service.interfaces.includes(filters.interface)) && (!filters.protocol || filters.protocol === "proto/SBI");
 }
 
+/** Whether a lookup has no kind, interface, or protocol filter, so a schema name may match. */
+function unfiltered(filters: { kinds: readonly unknown[]; interface: unknown; protocol: unknown }): boolean {
+  return filters.kinds.length === 0 && !filters.interface && !filters.protocol;
+}
+
 /** The SBI operations a query names, as markdown: a table, and each operation in full when there are few or `detail` is set. */
-export function operationText(match: OperationMatch, detail: boolean): string {
+export function operationText(match: OperationMatch, detail: boolean, dataset: Dataset): string {
   if (match.kind === "stage2") {
     const { service, operation } = match;
     const lines = [`## SBI operation ${service.name}_${operation.name}`];
@@ -110,21 +117,34 @@ export function operationText(match: OperationMatch, detail: boolean): string {
     if (rows.length === 0 && callbacks.length === 0) {
       lines.push("Not mapped to HTTP: stage 3 gives no mapping this reference could confirm.");
     }
-    if (rows.length > 0) lines.push("", ...apiTable(rows.slice(0, API_ROW_LIMIT), { detail }));
+    if (rows.length > 0) lines.push("", ...apiTable(rows.slice(0, API_ROW_LIMIT), dataset.components, { detail }));
     if (rows.length > API_ROW_LIMIT) lines.push(`… ${rows.length - API_ROW_LIMIT} more.`);
     for (const callback of callbacks) lines.push(`Callback, producer to consumer: ${callback.method} ${callback.path}`);
     if (operation.missed > 0) lines.push("The stage-3 clause has request steps this mapping does not cover; it may be incomplete.");
     if (operation.stage3) lines.push(`Stage 3: ${specLabel(operation.stage3)}`);
     if (detail || rows.length <= DETAIL_MATCH_LIMIT) {
-      for (const row of rows.slice(0, MAX_LIMIT)) lines.push("", ...operationDetail(row));
+      for (const row of rows.slice(0, MAX_LIMIT)) lines.push("", ...operationDetail(row, dataset.components, detail));
     }
     lines.push(`Service: svc/${service.name}`);
     return lines.join("\n");
   }
-  const lines = [`## SBI operations matching ${match.how} (${match.rows.length})`, ...apiTable(match.rows.slice(0, API_ROW_LIMIT), { service: true })];
+  if (match.kind === "schema") {
+    const lines = [`## Schema ${match.name} (${match.keys.length === 1 ? "1 definition" : `${match.keys.length} definitions`})`];
+    for (const key of match.keys.slice(0, DETAIL_MATCH_LIMIT)) {
+      lines.push("", ...schemaLines(dataset.components, key, detail ? SCHEMA_FULL : SCHEMA_BRIEF));
+      const users = operationsUsing(dataset, key);
+      if (users.length > 0) {
+        const named = users.slice(0, 10).map((row) => `${row.operation.method} ${row.operation.path} (${row.api.name ?? row.api.file})`);
+        lines.push(`Used by ${users.length} operation${users.length === 1 ? "" : "s"}: ${named.join("; ")}${users.length > 10 ? "; …" : ""}`);
+      }
+    }
+    if (match.keys.length > DETAIL_MATCH_LIMIT) lines.push("", `… ${match.keys.length - DETAIL_MATCH_LIMIT} more definitions: ${match.keys.slice(DETAIL_MATCH_LIMIT).join(", ")}`);
+    return lines.join("\n");
+  }
+  const lines = [`## SBI operations matching ${match.how} (${match.rows.length})`, ...apiTable(match.rows.slice(0, API_ROW_LIMIT), dataset.components, { service: true })];
   if (match.rows.length > API_ROW_LIMIT) lines.push(`… ${match.rows.length - API_ROW_LIMIT} more; narrow it with an API name or a longer path.`);
   if (detail || match.rows.length <= DETAIL_MATCH_LIMIT) {
-    for (const row of match.rows.slice(0, MAX_LIMIT)) lines.push("", ...operationDetail(row));
+    for (const row of match.rows.slice(0, MAX_LIMIT)) lines.push("", ...operationDetail(row, dataset.components, detail));
   }
   return lines.join("\n");
 }
@@ -149,10 +169,10 @@ export function lookup(dataset: Dataset, input: LookupInput, pluginId: string): 
   const filtered = filters.kinds.length > 0 || filters.interface !== null || filters.protocol !== null;
   const exact = filtered ? resolveFiltered(dataset, input.query, filters) : resolve(dataset, input.query);
   const operations =
-    exact === null && (filters.kinds.length === 0 || filters.kinds.includes("svc")) ? matchOperations(dataset, input.query, serviceFilter(filters)) : null;
+    exact === null && (filters.kinds.length === 0 || filters.kinds.includes("svc")) ? matchOperations(dataset, input.query, serviceFilter(filters), unfiltered(filters)) : null;
   const hits = operations?.kind === "http" ? [] : search(dataset, input.query, filters, limit + 1).filter((hit) => hit.id !== exact?.id);
   const parts: string[] = [];
-  if (operations) parts.push(operationText(operations, input.detail ?? false));
+  if (operations) parts.push(operationText(operations, input.detail ?? false, dataset));
   if (exact) parts.push(entityText(exact, dataset, pluginId, input.detail ?? false));
   const others = hits.slice(0, exact ? limit - 1 : limit);
   if (others.length > 0) {
@@ -172,7 +192,7 @@ export default function plugin(bb: BbPluginApi): void {
   bb.agents.registerTool({
     name: TOOL_NAME,
     description:
-      "Look up 3GPP Rel-18 Diameter applications, commands, and AVPs (codes, vendor, type, flag rules, ABNF), GTPv2-C, GTPv1-C, and GTPv1-U messages (type values, request/response pairing, interfaces, per-message IE tables with presence and instance), IEs, cause values, and extension headers, PFCP (TS 29.244) messages (type values, node or session related, request/response pairing, Sxa/Sxb/Sxc/N4/N4mb applicability, per-message IE tables with grouped IEs such as Create PDR, PDI, Create FAR, Create URR, Create QER, and Usage Report nested, with presence and applicability), IE types, and cause values, EPC, CUPS, IMS, and 5GC interfaces, network functions, 5GC SBI services as the REST APIs they are (producer, consumers, stage-2 operations, and each service's OpenAPI API: base URI {apiRoot}/<apiName>/<apiVersion>, every resource's HTTP method and path with its operationId, summary, success codes, request and response bodies, custom operations, and callbacks, and which method and path each stage-2 operation maps to), and protocols (SBI, PFCP, GTP headers, NGAP, NAS, ...). Finds SBI operations both ways: by service or API name (Nudm_SDM, nudm-sdm), stage-2 operation (Nudm_SDM_Get), operationId (GetNSSAI), or path (POST /sm-contexts, nnrf-disc /nf-instances). Returns the best matches with summaries, cross-links, and spec clause references; set detail for every HTTP operation's bodies and codes.",
+      "Look up 3GPP Rel-18 Diameter applications, commands, and AVPs (codes, vendor, type, flag rules, ABNF), GTPv2-C, GTPv1-C, and GTPv1-U messages (type values, request/response pairing, interfaces, per-message IE tables with presence and instance), IEs, cause values, and extension headers, PFCP (TS 29.244) messages (type values, node or session related, request/response pairing, Sxa/Sxb/Sxc/N4/N4mb applicability, per-message IE tables with grouped IEs such as Create PDR, PDI, Create FAR, Create URR, Create QER, and Usage Report nested, with presence and applicability), IE types, and cause values, EPC, CUPS, IMS, and 5GC interfaces, network functions, 5GC SBI services as the REST APIs they are (producer, consumers, stage-2 operations, and each service's OpenAPI API: base URI {apiRoot}/<apiName>/<apiVersion>, every resource's HTTP method and path with its operationId, summary, success codes, query, header, and path parameters, the request body, every response status with its body and headers, schema contents (attributes, types, required, enums, limits) of those bodies, custom operations, and callbacks, and which method and path each stage-2 operation maps to), and protocols (SBI, PFCP, GTP headers, NGAP, NAS, ...). Finds SBI operations both ways: by service or API name (Nudm_SDM, nudm-sdm), stage-2 operation (Nudm_SDM_Get), operationId (GetNSSAI), path (POST /sm-contexts, nnrf-disc /nf-instances), or schema name (SmContextCreateData, Snssai). Returns the best matches with summaries, cross-links, and spec clause references; set detail for every HTTP operation's parameters, responses, and schemas expanded several levels.",
     instructions: `Use ${TOOL_NAME} for Diameter AVP and command codes, flag rules, message formats, GTP message, IE, cause, and extension header values and message IE tables, PFCP message, IE, and cause values, header layout, and message and grouped IE tables, reference points, SBI services and their operations, HTTP methods, paths, and operationIds, protocols, and which interface or network function uses them, instead of recalling them from memory. Cite the spec clause it returns.`,
     presentation: { label: { pending: "Looking up telecom reference", completed: "Looked up telecom reference" } },
     parameters: lookupParameters,
@@ -212,7 +232,7 @@ export default function plugin(bb: BbPluginApi): void {
             interface: { type: "string", description: 'Only entities on this interface, for example "S6a"' },
             protocol: { type: "string", description: 'Only this protocol and its entries, for example "GTPv2-C", "GTPv1-C", "GTP-U", "PFCP"' },
             limit: { type: "integer", min: 1, max: MAX_LIMIT, description: `Matches to print, 1-${MAX_LIMIT} (default 10)` },
-            detail: { type: "boolean", description: "Print matching SBI operations in full: operationId, bodies, success codes, callbacks" },
+            detail: { type: "boolean", description: "Print matching SBI operations and schemas in full: parameters, every response, nested schema attributes, callbacks" },
           },
           async run(input) {
             const query = [input.positionals.query].flat().join(" ");
@@ -236,15 +256,15 @@ export default function plugin(bb: BbPluginApi): void {
               });
             }
             const filters = { kinds: input.options.kind ? [input.options.kind] : [], interface: filterInterface, protocol: filterProtocol };
-            const operations = filters.kinds.length === 0 || filters.kinds.includes("svc") ? matchOperations(dataset, query, serviceFilter(filters)) : null;
+            const operations = filters.kinds.length === 0 || filters.kinds.includes("svc") ? matchOperations(dataset, query, serviceFilter(filters), unfiltered(filters)) : null;
             const hits = operations?.kind === "http" ? [] : search(dataset, query, filters, limit);
             if (input.options.json) {
               const entities = hits.map(({ id, score, match, entity }) => ({ id, score, match, entity }));
               if (!operations) return { exitCode: 0, stdout: `${JSON.stringify(entities)}\n` };
-              return { exitCode: 0, stdout: `${JSON.stringify({ operations: operationJson(operations), entities })}\n` };
+              return { exitCode: 0, stdout: `${JSON.stringify({ operations: operationJson(operations, dataset), entities })}\n` };
             }
             if (hits.length === 0 && !operations) return { exitCode: 1, stderr: `no match for "${query}"\n` };
-            const blocks = [...(operations ? [operationText(operations, input.options.detail ?? false)] : []), ...hits.map((hit) => formatHit(hit, dataset))];
+            const blocks = [...(operations ? [operationText(operations, input.options.detail ?? false, dataset)] : []), ...hits.map((hit) => formatHit(hit, dataset))];
             return { exitCode: 0, stdout: `${blocks.join("\n\n")}\n` };
           },
         }),
@@ -281,7 +301,7 @@ export default function plugin(bb: BbPluginApi): void {
         show: cliCommand({
           summary: "Print one entry with its cross-links, by id or exact abbreviation",
           positionals: [{ name: "id", description: 'An id such as "diam.avp/10415/1400" or "pfcp.msg/50", or an exact key such as "ULR" or "Nudm_SDM"', required: true }],
-          options: { ...jsonOption, detail: { type: "boolean", description: "For an SBI service, every HTTP operation with its operationId, bodies, and success codes, and each stage-2 operation's mapping and stage-3 clause" } },
+          options: { ...jsonOption, detail: { type: "boolean", description: "For an SBI service, every HTTP operation with its operationId, parameters, bodies, and response statuses, and each stage-2 operation's mapping and stage-3 clause" } },
           async run(input) {
             const entity = resolve(dataset, input.positionals.id);
             if (!entity) {

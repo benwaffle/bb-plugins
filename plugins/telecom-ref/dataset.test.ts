@@ -265,6 +265,7 @@ function fixture(): RawDataset {
     pfcpMessages: [],
     pfcpIes: [],
     pfcpCauses: [],
+    components: { files: {}, schemas: {}, responses: {} },
     search: [
       ["diam.app/16777251", ["s6as6d"]],
       ["diam.cmd/316", ["ulr", "updatelocationrequest", "316"]],

@@ -1,6 +1,7 @@
 import apps from "./data/apps.json";
 import avps from "./data/avps.json";
 import commands from "./data/commands.json";
+import components from "./data/components.json";
 import gtpCauses from "./data/gtpCauses.json";
 import gtpExtensions from "./data/gtpExtensions.json";
 import gtpIes from "./data/gtpIes.json";
@@ -14,12 +15,14 @@ import pfcpMessages from "./data/pfcpMessages.json";
 import protocols from "./data/protocols.json";
 import search from "./data/search.json";
 import services from "./data/services.json";
-import type { Entity, EntityKind, GtpVersion, Meta, RawDataset, SearchDoc } from "./types";
+import type { Components, Entity, EntityKind, GtpVersion, Meta, RawDataset, SearchDoc } from "./types";
 
 export interface Dataset {
   meta: Meta;
   byId: ReadonlyMap<string, Entity>;
   search: readonly SearchDoc[];
+  /** Schemas and shared responses of the SBI APIs. */
+  components: Components;
   /** Lowercased description text by id, for description matches. */
   text: ReadonlyMap<string, string>;
 }
@@ -163,7 +166,7 @@ export function createDataset(raw: RawDataset): Dataset {
   for (const entity of byId.values()) {
     if (entity.description) text.set(entity.id, entity.description.toLowerCase());
   }
-  return { meta: raw.meta, byId, search: raw.search, text };
+  return { meta: raw.meta, byId, search: raw.search, text, components: raw.components };
 }
 
 /** The dataset the plugin bundles from data/*.json. */
@@ -184,6 +187,7 @@ export function bundledRaw(): RawDataset {
     pfcpMessages: pfcpMessages as RawDataset["pfcpMessages"],
     pfcpIes: pfcpIes as RawDataset["pfcpIes"],
     pfcpCauses: pfcpCauses as RawDataset["pfcpCauses"],
+    components: components as unknown as Components,
     search: search as SearchDoc[],
   };
 }

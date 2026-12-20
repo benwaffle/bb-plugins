@@ -69,6 +69,25 @@ class OpenApi:
             return other, other.resolve(target)
         return self, self.resolve(item)
 
+    def deref(self, node) -> tuple["OpenApi", object]:
+        """A $ref, local or into another loaded file ("TS29571_CommonData.yaml#/components/responses/400"), followed to
+        its target and the file the target is written in. A reference into a file that is not loaded is returned as it is."""
+        api, hops = self, 0
+        while isinstance(node, dict) and isinstance(node.get("$ref"), str) and hops < 8:
+            file, _, pointer = node["$ref"].partition("#")
+            owner = api if not file else api.externals.get(file)
+            if owner is None:
+                break
+            target: object = owner.doc
+            for part in pointer.split("/"):
+                if part:
+                    part = urllib.parse.unquote(part).replace("~1", "/").replace("~0", "~")
+                    target = target.get(part) if isinstance(target, dict) else None
+            if not isinstance(target, dict):
+                break
+            api, node, hops = owner, target, hops + 1
+        return api, node
+
     def resolve(self, node):
         """A local $ref ("#/components/...") replaced by its target; other refs are left as they are."""
         seen = 0
@@ -105,6 +124,194 @@ def schema_label(api: OpenApi, schema) -> str:
     return kind if isinstance(kind, str) else "object"
 
 
+# --------------------------------------------------------------------------
+# Schemas, bodies, parameters, and responses
+
+LIMIT_KEYS = ("format", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+              "minLength", "maxLength", "minItems", "maxItems", "default")
+
+
+ABBREVIATIONS = ("e.g", "i.e", "etc", "vs", "cf", "approx", "incl", "excl", "resp")
+
+
+def short_text(text, limit: int) -> str | None:
+    """The first sentence of a description, cut at `limit` characters. "e.g." and "i.e." do not end it."""
+    if not isinstance(text, str):
+        return None
+    text = re.sub(r"\s+", " ", clean(text))
+    if not text:
+        return None
+    first = text
+    for match in re.finditer(r"[.!?](?=\s|$)", text):
+        before = text[: match.start()].rsplit(" ", 1)[-1].lower().rstrip(".")
+        if before.endswith(ABBREVIATIONS) or re.fullmatch(r"\(?[a-z]", before):
+            continue
+        first = text[: match.end()]
+        break
+    return first if len(first) <= limit else first[: limit - 1].rstrip() + "\u2026"
+
+
+def limits(node: dict) -> dict:
+    return {key: node[key] for key in LIMIT_KEYS if node.get(key) is not None}
+
+
+class SchemaPool:
+    """The named schemas the APIs' bodies, parameters, and headers reach, each described once.
+
+    A schema's key is "<file>#<name>" ("TS29571_CommonData.yaml#Snssai"); an inline object a property or a body
+    holds gets "<owner key>/<property>". The pool describes only what is reached, following references into other files.
+    """
+
+    def __init__(self, files: dict[str, "OpenApi"]):
+        self.files = files
+        self.defs: dict[str, dict] = {}
+        self.anon: dict[str, tuple["OpenApi", dict]] = {}
+        self.unresolved: set[str] = set()
+        self.todo: list[str] = []
+        # Shared responses by "<file>#<name>": described once, referred to by {status, ref}.
+        self.responses: dict[str, dict] = {}
+
+    def need(self, key: str) -> str:
+        self.todo.append(key)
+        return key
+
+    def key_of(self, api: "OpenApi", ref: str) -> str:
+        file, _, pointer = ref.partition("#")
+        name = urllib.parse.unquote(pointer.rsplit("/", 1)[-1]) if pointer else file
+        return self.need(f"{file or api.file}#{name}")
+
+    def inline(self, api: "OpenApi", node: dict, owner: str) -> str:
+        self.anon.setdefault(owner, (api, node))
+        return self.need(owner)
+
+    def build(self) -> dict[str, dict]:
+        """Describes every schema reached, including those only the shared responses reach."""
+        while self.todo:
+            key = self.todo.pop()
+            if key in self.defs or key in self.unresolved:
+                continue
+            entry = self.anon.get(key)
+            if entry is None:
+                file, _, name = key.partition("#")
+                owner = self.files.get(file)
+                node = ((owner.doc.get("components") or {}).get("schemas") or {}).get(name) if owner else None
+                entry = (owner, node) if owner is not None and isinstance(node, dict) else None
+            if entry is None:
+                self.unresolved.add(key)
+                continue
+            self.defs[key] = describe(entry[0], entry[1], key, self)
+        return dict(sorted(self.defs.items()))
+
+
+def is_inline_object(node) -> bool:
+    return isinstance(node, dict) and "$ref" not in node and isinstance(node.get("properties"), dict)
+
+
+def schema_refs(api: "OpenApi", schema, pool: SchemaPool, owner: str) -> list[str]:
+    """The keys of the named (or inline object) schemas a schema mentions: itself, its array items, its map values, its alternatives."""
+    if not isinstance(schema, dict):
+        return []
+    out: list[str] = []
+    if isinstance(schema.get("$ref"), str):
+        out.append(pool.key_of(api, schema["$ref"]))
+    elif is_inline_object(schema):
+        out.append(pool.inline(api, schema, owner))
+    for combine in ("oneOf", "anyOf", "allOf"):
+        for index, branch in enumerate(schema.get(combine) or []):
+            out += schema_refs(api, branch, pool, f"{owner}.{combine}{index}")
+    if schema.get("type") == "array":
+        out += schema_refs(api, schema.get("items"), pool, f"{owner}[]")
+    if isinstance(schema.get("additionalProperties"), dict):
+        out += schema_refs(api, schema["additionalProperties"], pool, f"{owner}{{}}")
+    return list(dict.fromkeys(out))
+
+
+def enum_values(node: dict) -> list[str]:
+    items = node.get("items") if isinstance(node.get("items"), dict) else {}
+    values = node.get("enum") or items.get("enum") or []
+    return [str(v) for v in values if v is not None]
+
+
+def prop_info(api: "OpenApi", name: str, schema, required: bool, pool: SchemaPool, owner: str) -> dict:
+    node = schema if isinstance(schema, dict) else {}
+    out: dict = {"name": name, "type": "object" if is_inline_object(node) else schema_label(api, node)}
+    if required:
+        out["required"] = True
+    refs = schema_refs(api, node, pool, f"{owner}/{name}")
+    if refs:
+        out["refs"] = refs
+    if "$ref" not in node:
+        values = enum_values(node)
+        if values:
+            out["values"] = values
+        items = node.get("items") if isinstance(node.get("items"), dict) else {}
+        lim = limits(node) or limits(items)
+        if lim:
+            out["limits"] = lim
+        if node.get("nullable"):
+            out["nullable"] = True
+        text = short_text(node.get("description"), PROP_DESCRIPTION_LIMIT)
+        if text:
+            out["description"] = text
+    return out
+
+
+PROP_DESCRIPTION_LIMIT = 240
+
+
+def describe(api: "OpenApi", node: dict, key: str, pool: SchemaPool) -> dict:
+    """One schema as the dataset stores it: kind (object, enum, alt, array, map, scalar), type label, and what it holds."""
+    out: dict = {"kind": "scalar", "type": "object" if is_inline_object(node) else schema_label(api, node)}
+    text = short_text(node.get("description"), 400)
+    if text:
+        out["description"] = text
+    lim = limits(node)
+    if lim:
+        out["limits"] = lim
+    if node.get("nullable"):
+        out["nullable"] = True
+    refs = schema_refs(api, {k: v for k, v in node.items() if k != "properties"}, pool, key)
+    if isinstance(node.get("$ref"), str):
+        out.update(kind="alt", combine="allOf", of=[schema_label(api, node)])
+    elif isinstance(node.get("enum"), list):
+        out.update(kind="enum", values=[str(v) for v in node["enum"] if v is not None])
+    else:
+        for combine in ("oneOf", "anyOf", "allOf"):
+            branches = node.get(combine)
+            if not isinstance(branches, list):
+                continue
+            enums = [b for b in branches if isinstance(b, dict) and isinstance(b.get("enum"), list)]
+            rest = [b for b in branches if not any(b is e for e in enums)]
+            values = [str(v) for b in enums for v in b["enum"] if v is not None]
+            if values:
+                # The 3GPP extensible enumeration: anyOf an enumeration and a plain string.
+                out.update(kind="enum", values=values)
+                if any(isinstance(b, dict) and "$ref" not in b for b in rest):
+                    out["open"] = True
+                rest = [b for b in rest if isinstance(b, dict) and "$ref" in b]
+                if rest:
+                    out.update(combine=combine, of=[schema_label(api, b) for b in rest])
+            else:
+                out.update(kind="alt", combine=combine, of=[schema_label(api, b) for b in rest])
+            break
+    props = node.get("properties")
+    if isinstance(props, dict):
+        if out["kind"] == "scalar":
+            out["kind"] = "object"
+        required = [str(r) for r in node.get("required") or []]
+        out["props"] = [prop_info(api, str(name), schema, str(name) in required, pool, key) for name, schema in props.items()]
+        missing = [r for r in required if r not in props]
+        if missing:
+            out["required"] = missing
+    elif out["kind"] == "scalar" and (node.get("type") == "object" or "additionalProperties" in node):
+        out["kind"] = "map" if isinstance(node.get("additionalProperties"), dict) else "object"
+    if node.get("type") == "array" and out["kind"] == "scalar":
+        out["kind"] = "array"
+    if refs:
+        out["refs"] = refs
+    return out
+
+
 def multipart_label(api: OpenApi, schema) -> str | None:
     """A multipart body's parts: "SmContextCreateData + 4 binary parts" for a JSON part and binary ones."""
     schema = api.resolve(schema) if isinstance(schema, dict) else {}
@@ -120,29 +327,124 @@ def multipart_label(api: OpenApi, schema) -> str | None:
     return " + ".join(parts) or None
 
 
-def content_labels(api: OpenApi, content) -> list[str]:
-    """One label per media type: the JSON schema bare, others with their media type."""
-    out: list[str] = []
+def content_bodies(api: OpenApi, content, pool: SchemaPool, owner: str) -> list[dict]:
+    """One body per media type: its label (the JSON schema bare, others with their media type) and the schemas it names."""
+    out: list[dict] = []
     if not isinstance(content, dict):
         return out
     for media, body in content.items():
-        body = api.resolve(body) if isinstance(body, dict) else {}
-        label = schema_label(api, body.get("schema"))
+        body_api, body = api.deref(body)
+        body = body if isinstance(body, dict) else {}
+        schema = body.get("schema")
+        label = "object" if is_inline_object(schema) else schema_label(body_api, schema)
         if media in ("application/json", "application/problem+json"):
-            out.append(label)
+            shown = label
         elif media.startswith("multipart/"):
-            out.append(f"{media} ({multipart_label(api, body.get('schema')) or label})")
+            shown = f"{media} ({multipart_label(body_api, schema) or label})"
         else:
-            out.append(f"{media} ({label})" if label not in ("object", "string") else media)
+            shown = f"{media} ({label})" if label not in ("object", "string") else media
+        refs: list[str] = []
+        if media.startswith("multipart/"):
+            parts = body_api.deref(schema)[1] if isinstance(schema, dict) else {}
+            for name, part in ((parts or {}).get("properties") or {}).items():
+                if isinstance(part, dict) and part.get("format") != "binary":
+                    refs += schema_refs(body_api, part, pool, f"{owner}/{name}")
+        else:
+            refs = schema_refs(body_api, schema, pool, f"{owner}/{media}")
+        entry = {"media": media, "label": shown}
+        if refs:
+            entry["refs"] = list(dict.fromkeys(refs))
+        out.append(entry)
     return out
 
 
-def body_labels(api: OpenApi, node) -> list[str]:
-    if not isinstance(node, dict):
-        return []
-    if isinstance(node.get("$ref"), str) and not node["$ref"].startswith("#/"):
-        return [ref_name(node["$ref"])]
-    return content_labels(api, api.resolve(node).get("content"))
+def read_parameters(api: OpenApi, item: dict, op: dict, pool: SchemaPool, owner: str) -> list[dict]:
+    """Query, header, path, and cookie parameters of an operation; an operation's parameter replaces the path item's of the same name and place."""
+    merged: dict[tuple[str, str], dict] = {}
+    for source in (item.get("parameters"), op.get("parameters")):
+        for raw in source or []:
+            param_api, param = api.deref(raw)
+            if not isinstance(param, dict) or not param.get("name"):
+                continue
+            where, name = str(param.get("in") or ""), str(param["name"])
+            schema = param.get("schema")
+            media = None
+            if schema is None and isinstance(param.get("content"), dict) and param["content"]:
+                media, body = next(iter(param["content"].items()))
+                schema = (body or {}).get("schema") if isinstance(body, dict) else None
+            node = schema if isinstance(schema, dict) else {}
+            entry: dict = {"name": name, "in": where, "type": "object" if is_inline_object(node) else schema_label(param_api, node)}
+            if param.get("required") or where == "path":
+                entry["required"] = True
+            if media:
+                entry["media"] = media
+            refs = schema_refs(param_api, node, pool, f"{owner}?{name}")
+            if refs:
+                entry["refs"] = refs
+            if "$ref" not in node:
+                values = enum_values(node)
+                if values:
+                    entry["values"] = values
+                lim = limits(node) or limits(node.get("items") if isinstance(node.get("items"), dict) else {})
+                if lim:
+                    entry["limits"] = lim
+            text = short_text(param.get("description"), PARAM_DESCRIPTION_LIMIT)
+            if text:
+                entry["description"] = text
+            merged[(where, name)] = entry
+    return list(merged.values())
+
+
+PARAM_DESCRIPTION_LIMIT = 240
+
+
+def response_entry(api: OpenApi, resp: dict, pool: SchemaPool, owner: str) -> dict:
+    """A response without its status: description, bodies, and headers."""
+    entry: dict = {}
+    text = short_text(resp.get("description"), 200)
+    if text:
+        entry["description"] = text
+    entry["bodies"] = content_bodies(api, resp.get("content"), pool, owner)
+    headers = []
+    for name, header in (resp.get("headers") or {}).items():
+        header_api, header = api.deref(header)
+        header = header if isinstance(header, dict) else {}
+        schema = header.get("schema") if isinstance(header.get("schema"), dict) else {}
+        info: dict = {"name": str(name), "type": schema_label(header_api, schema)}
+        if header.get("required"):
+            info["required"] = True
+        text = short_text(header.get("description"), PARAM_DESCRIPTION_LIMIT)
+        if text:
+            info["description"] = text
+        headers.append(info)
+    if headers:
+        entry["headers"] = headers
+    return entry
+
+
+def read_responses(api: OpenApi, responses, pool: SchemaPool, owner: str) -> list[dict]:
+    """Every response: status code ("200", "4XX", "default") with its description, bodies, and headers.
+    A response that is a reference to a shared one (the 4xx and 5xx of TS29571_CommonData.yaml) is
+    {status, ref} and the pool holds the response once."""
+    out: list[dict] = []
+    for status, raw in (responses or {}).items():
+        resp_api, resp = api.deref(raw)
+        if not isinstance(resp, dict) or "$ref" in resp:
+            # A reference into a file this build does not load.
+            out.append({"status": str(status), "description": ref_name(str((raw or {}).get("$ref") or ""))})
+        elif isinstance(raw, dict) and isinstance(raw.get("$ref"), str):
+            file, _, pointer = raw["$ref"].partition("#")
+            key = f"{file or api.file}#{pointer.rsplit('/', 1)[-1]}"
+            if key not in pool.responses:
+                pool.responses[key] = response_entry(resp_api, resp, pool, key)
+            out.append({"status": str(status), "ref": key})
+        else:
+            out.append({"status": str(status), **response_entry(resp_api, resp, pool, f"{owner}/{status}")})
+    return out
+
+
+def body_labels(bodies: list[dict]) -> list[str]:
+    return [b["label"] for b in bodies]
 
 
 def callback_variable(expression: str) -> str:
@@ -158,6 +460,8 @@ class Callback:
     uri: str  # the runtime expression, as the OpenAPI file writes it
     request: list[str]
     success: list[str]
+    request_bodies: list[dict] = field(default_factory=list)
+    responses: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -171,13 +475,18 @@ class Operation:
     response: list[str]
     callbacks: list[Callback]
     custom: str | None = None
+    parameters: list[dict] = field(default_factory=list)
+    request_bodies: list[dict] = field(default_factory=list)
+    request_required: bool = False
+    responses: list[dict] = field(default_factory=list)
 
 
 def success_codes(responses) -> list[str]:
     return [str(code) for code in (responses or {}) if re.fullmatch(r"2\d\d|2XX", str(code))]
 
 
-def read_operations(root: OpenApi) -> list[Operation]:
+def read_operations(root: OpenApi, pool: SchemaPool | None = None) -> list[Operation]:
+    pool = pool or SchemaPool({})
     out: list[Operation] = []
     for path, item in (root.doc.get("paths") or {}).items():
         api, item = root.path_item(item)
@@ -185,12 +494,15 @@ def read_operations(root: OpenApi) -> list[Operation]:
             op = item.get(method)
             if not isinstance(op, dict):
                 continue
+            owner = f"{api.file}#{op.get('operationId') or method.upper() + ' ' + path}"
             responses = op.get("responses") or {}
+            parsed = read_responses(api, responses, pool, owner)
             response: list[str] = []
-            for code in success_codes(responses):
-                for label in body_labels(api, responses[code]):
-                    if label not in response:
-                        response.append(label)
+            for entry in parsed:
+                if re.fullmatch(r"2\d\d|2XX", entry["status"]):
+                    for body in entry.get("bodies", []):
+                        if body["label"] not in response:
+                            response.append(body["label"])
             callbacks: list[Callback] = []
             for name, cb in (op.get("callbacks") or {}).items():
                 cb = api.resolve(cb)
@@ -199,13 +511,22 @@ def read_operations(root: OpenApi) -> list[Operation]:
                     for cb_method in METHODS:
                         cb_op = cb_item.get(cb_method) if isinstance(cb_item, dict) else None
                         if isinstance(cb_op, dict):
-                            callbacks.append(Callback(name, cb_method.upper(), expression,
-                                                      body_labels(api, cb_op.get("requestBody")),
-                                                      success_codes(cb_op.get("responses"))))
+                            cb_owner = f"{owner}~{name}"
+                            body_api, body_node = api.deref(cb_op.get("requestBody"))
+                            bodies = content_bodies(body_api, (body_node or {}).get("content"), pool, f"{cb_owner}/request") if isinstance(body_node, dict) else []
+                            callbacks.append(Callback(name, cb_method.upper(), expression, body_labels(bodies),
+                                                      success_codes(cb_op.get("responses")), bodies,
+                                                      read_responses(api, cb_op.get("responses"), pool, cb_owner)))
             summary = op.get("summary") or op.get("description")
+            body_api, body_node = api.deref(op.get("requestBody"))
+            bodies = content_bodies(body_api, body_node.get("content"), pool, f"{owner}/request") if isinstance(body_node, dict) else []
             out.append(Operation(method.upper(), path, op.get("operationId"),
                                  clean(summary) if isinstance(summary, str) else None,
-                                 success_codes(responses), body_labels(api, op.get("requestBody")), response, callbacks))
+                                 success_codes(responses), body_labels(bodies), response, callbacks,
+                                 parameters=read_parameters(api, item, op, pool, owner),
+                                 request_bodies=bodies,
+                                 request_required=bool(isinstance(body_node, dict) and body_node.get("required")),
+                                 responses=parsed))
     return out
 
 
@@ -356,6 +677,8 @@ class SpecApis:
     version: str
     docs: SpecDoc
     files: dict[str, OpenApi]
+    # OpenAPI files with components but no paths (TS29571_CommonData.yaml): schemas other files refer to.
+    libraries: dict[str, OpenApi] = field(default_factory=dict)
     overview: list[OverviewRow] = field(default_factory=list)
     notifications: list[NotificationRow] = field(default_factory=list)
     table: list[ApiTableRow] = field(default_factory=list)
@@ -366,13 +689,16 @@ class SpecApis:
 
 def read_zip(path: Path, doc: str, version: str, docs: SpecDoc) -> SpecApis:
     files: dict[str, OpenApi] = {}
+    libraries: dict[str, OpenApi] = {}
     with zipfile.ZipFile(path) as zf:
         for member in zf.namelist():
             if member.lower().endswith(".yaml"):
                 parsed = yaml.safe_load(zf.read(member).decode("utf-8-sig"))
                 if isinstance(parsed, dict) and parsed.get("paths") is not None:
                     files[Path(member).name] = OpenApi(Path(member).name, parsed)
-    out = SpecApis(doc, version, docs, files)
+                elif isinstance(parsed, dict) and parsed.get("components"):
+                    libraries[Path(member).name] = OpenApi(Path(member).name, parsed)
+    out = SpecApis(doc, version, docs, files, libraries)
     out.overview = overview_rows(docs)
     out.notifications = notification_rows(docs)
     out.table = api_table(docs)
@@ -856,7 +1182,15 @@ def api_entity(spec: SpecApis, choice: ApiChoice, operations: list[Operation]) -
                 "request": op.request,
                 "response": op.response,
                 "custom": op.custom,
-                "callbacks": [{"name": cb.name, "method": cb.method, "uri": cb.uri, "request": cb.request} for cb in op.callbacks],
+                "parameters": op.parameters,
+                "requestBodies": op.request_bodies,
+                "requestRequired": op.request_required,
+                "responses": op.responses,
+                "callbacks": [
+                    {"name": cb.name, "method": cb.method, "uri": cb.uri, "request": cb.request,
+                     "requestBodies": cb.request_bodies, "responses": cb.responses}
+                    for cb in op.callbacks
+                ],
             }
             for op in operations
         ],
@@ -876,7 +1210,8 @@ class ServiceApis:
 
 
 def service_apis(service: dict, names: list[str], stage3_doc: str | None, specs: dict[str, SpecApis],
-                 curated: list[dict] | None, renamed: dict[str, dict] | None = None) -> ServiceApis:
+                 curated: list[dict] | None, renamed: dict[str, dict] | None = None,
+                 pool: SchemaPool | None = None) -> ServiceApis:
     """The `apis`, `operations` (with their HTTP mappings), and `unmapped` fields of one service entity.
 
     `renamed` is the service's openapi.yaml stage3Names entry: stage-2 operation -> {name, evidence}."""
@@ -917,7 +1252,7 @@ def service_apis(service: dict, names: list[str], stage3_doc: str | None, specs:
     clause_of: dict[str, dict] = {}
     missed_of: dict[str, int] = {}
     for spec, choice in choices:
-        operations = read_operations(spec.files[choice.file])
+        operations = read_operations(spec.files[choice.file], pool)
         mark_custom(operations, spec, choice.clause)
         entity = api_entity(spec, choice, operations)
         apis.append(entity)

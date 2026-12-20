@@ -245,6 +245,10 @@ class Model:
     pfcp_doc: Path | None = None
     # The SBI API counts assemble_sbi reports, for meta.
     sbi_counts: dict = field(default_factory=dict)
+    # The schemas the SBI APIs reach and the responses they share, each by "<file>#<name>"; written to data/components.json.
+    sbi_schemas: dict = field(default_factory=dict)
+    sbi_responses: dict = field(default_factory=dict)
+    sbi_files: dict = field(default_factory=dict)
 
 
 def ref(doc: str, model: Model, clause: str | None = None) -> dict:
@@ -613,6 +617,9 @@ def load_pfcp(model: Model, offline: bool) -> None:
 # TS 29.522 reuses, and TS 29.505 and TS 29.519, whose files TS29504_Nudr_DR.yaml takes its paths from.
 # The SBI protocol notes in protocols.yaml also cite TS 29.500, TS 29.501, TS 29.573, and TS 33.501.
 SBI_EXTRA_SPECS = ("TS 29.122", "TS 29.505", "TS 29.519", "TS 29.500", "TS 29.501", "TS 29.573", "TS 33.501")
+# Specs whose OpenAPI files the APIs' schemas refer to (TS 29.571 holds the common data types). Only their YAML is read.
+SBI_LIBRARY_SPECS = ("TS 29.571", "TS 26.510", "TS 29.544", "TS 29.580", "TS 29.532", "TS 29.555", "TS 29.577", "TS 29.309",
+                     "TS 26.512", "TS 26.517", "TS 26.532", "TS 28.538", "TS 28.541", "TS 28.623")
 # Bumped when specdoc.py reads documents differently, so cached parses are redone.
 SPECDOC_CACHE = "specdoc-1"
 B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -676,11 +683,24 @@ def load_sbi(model: Model, services: list[dict], offline: bool) -> dict[str, sbi
         specs[doc] = sbi.read_zip(path, doc, version, spec_document(path))
         print(f"  {doc} V{version}: {len(specs[doc].files)} OpenAPI files", file=sys.stderr)
     check_protocol_notes(specs)
-    every_file = {name: api for spec in specs.values() for name, api in spec.files.items()}
-    for spec in specs.values():
-        for api in spec.files.values():
-            api.externals = every_file
+    for doc in SBI_LIBRARY_SPECS:
+        if doc in specs:
+            continue
+        path, version, url = spec_zip(doc, model.spec_versions.get(doc), offline)
+        model.spec_versions[doc] = version
+        if not any(source["name"] == f"3GPP {doc} V{version}" for source in model.sources):
+            model.sources.append({"name": f"3GPP {doc} V{version}", "url": url})
+        specs[doc] = sbi.read_zip(path, doc, version, specdoc.SpecDoc())
+        print(f"  {doc} V{version}: schema library, {len(specs[doc].files) + len(specs[doc].libraries)} OpenAPI files", file=sys.stderr)
+    every_file = all_openapi_files(specs)
+    for api in every_file.values():
+        api.externals = every_file
     return specs
+
+
+def all_openapi_files(specs: dict[str, sbi.SpecApis]) -> dict[str, sbi.OpenApi]:
+    """Every OpenAPI file of the loaded specs, API files and schema libraries, by file name."""
+    return {name: api for spec in specs.values() for name, api in {**spec.files, **spec.libraries}.items()}
 
 
 def check_protocol_notes(specs: dict[str, sbi.SpecApis]) -> None:
@@ -698,7 +718,7 @@ def check_protocol_notes(specs: dict[str, sbi.SpecApis]) -> None:
 
 
 # The meta counts assemble_sbi adds.
-SBI_COUNTS = ("servicesWithApis", "apis", "apiResources", "apiOperations", "serviceOperations", "serviceOperationsMapped")
+SBI_COUNTS = ("servicesWithApis", "apis", "apiResources", "apiOperations", "schemas", "serviceOperations", "serviceOperationsMapped")
 
 
 def assemble_sbi(model: Model, services: list[dict], offline: bool) -> dict:
@@ -716,11 +736,12 @@ def assemble_sbi(model: Model, services: list[dict], offline: bool) -> dict:
     if unknown:
         raise SystemExit(f"openapi.yaml names services this reference does not list: {unknown}")
     results: dict[str, sbi.ServiceApis] = {}
+    pool = sbi.SchemaPool(all_openapi_files(specs))
     for service in services:
         names = [service["name"], *service["aliases"], *aliases.get(service["name"], [])]
         try:
             result = sbi.service_apis(service, names, stage3_doc(service, stage2), specs, curated.get(service["name"]),
-                                      renamed.get(service["name"]))
+                                      renamed.get(service["name"]), pool)
         except ValueError as error:
             raise SystemExit(str(error)) from error
         results[service["name"]] = result
@@ -745,12 +766,22 @@ def assemble_sbi(model: Model, services: list[dict], offline: bool) -> dict:
             raise SystemExit(f"openapi.yaml {service['name']}: borrows from an unknown service")
     ops = sum(len(s["operations"]) for s in services)
     unmapped = sum(len(s["unmapped"]) for s in services)
+    model.sbi_schemas = pool.build()
+    model.sbi_responses = dict(sorted(pool.responses.items()))
+    # The spec and version each file a schema or shared response comes from is shipped in.
+    shipped = {name: {"doc": spec.doc, "version": spec.version}
+               for spec in specs.values() for name in {**spec.files, **spec.libraries}}
+    used = {key.split("#")[0] for key in [*model.sbi_schemas, *model.sbi_responses]}
+    model.sbi_files = {name: shipped[name] for name in sorted(used) if name in shipped}
+    if pool.unresolved:
+        print(f"  schemas in files no loaded spec ships ({len(pool.unresolved)}): {sorted(pool.unresolved)[:12]}", file=sys.stderr)
     files = {a["file"]: a for s in services for a in s["apis"]}
     counts = {
         "servicesWithApis": sum(1 for s in services if s["apis"]),
         "apis": len(files),
         "apiResources": len({(f, o["path"]) for f, a in files.items() for o in a["operations"]}),
         "apiOperations": sum(len(a["operations"]) for a in files.values()),
+        "schemas": len(model.sbi_schemas),
         "serviceOperations": ops,
         "serviceOperationsMapped": ops - unmapped,
     }
@@ -1587,6 +1618,8 @@ def write_dataset(model: Model, dataset: dict[str, list[dict]], skip_validate: b
     }
     for name, value in dataset.items():
         write_json(name, value)
+    if model.sbi_schemas:
+        write_json("components", {"files": model.sbi_files, "schemas": model.sbi_schemas, "responses": model.sbi_responses})
     write_json("search", build_search(dataset))
     write_json("meta", meta)
     print(json.dumps(counts), file=sys.stderr)

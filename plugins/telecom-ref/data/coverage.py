@@ -41,7 +41,7 @@ PHASE_2 = """## Not covered (candidate phase 2)
   condition text of message IE tables, and the GTPv2-C S101/S121 messages of TS 29.276.
 - NGAP, S1AP, XnAP, X2AP, F1AP, and E1AP procedures and IEs (TS 38.413, 36.413, 38.423, 36.423, 38.473, 38.463).
 - 5GS and EPS NAS message types and IEs (TS 24.501, TS 24.301).
-- SBI data types beyond schema names, query parameters, and the stage-2 operations whose stage-3 clause gives no
+- The stage-3 prose around SBI schemas (the OpenAPI files' own descriptions are kept), and the stage-2 operations whose stage-3 clause gives no
   mapping this reference could confirm (most NEF northbound operations of TS 29.522).
 - Reference points in TS 23.002 Annex A (the optional GLR) and in the feature specs TS 23.501 only points to
   (LCS TS 23.273, ProSe TS 23.304, MBS TS 23.247, UAS TS 23.256, AKMA TS 33.535).

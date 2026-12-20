@@ -1,6 +1,6 @@
 ---
 name: telecom-ref
-description: "Look up 3GPP Rel-18 Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, PFCP (Sxa/Sxb/Sxc/N4/N4mb) message types, IE tables, IE types, cause values, and the header, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services as REST APIs (producer, consumers, operations, base URI, HTTP method and path of every resource, operationIds, bodies, callbacks, and which method and path each stage-2 operation uses), and protocols with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
+description: "Look up 3GPP Rel-18 Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, PFCP (Sxa/Sxb/Sxc/N4/N4mb) message types, IE tables, IE types, cause values, and the header, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services as REST APIs (producer, consumers, operations, base URI, HTTP method and path of every resource, operationIds, bodies, parameters, every response status, schema contents, callbacks, and which method and path each stage-2 operation uses), and protocols with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
 ---
 
 # Telecom reference
@@ -54,7 +54,7 @@ IE instances are easy to get wrong. Cite the spec clause the result gives.
   protocol, its GTP or PFCP entries, and the interfaces that carry it.
 - `limit`: 1 to 20 matches, 5 by default.
 - `detail`: for SBI services and operations, print every HTTP operation with
-  its operationId, request and response bodies, and success codes, and each
+  its operationId, parameters, bodies, and every response status, and each
   stage-2 operation with its mapping and stage-3 clause. Off by default.
 
 When the query names one entry exactly, the result starts with its full
@@ -102,8 +102,12 @@ annex).
   (`/sm-contexts`, `POST /sm-contexts`, `nnrf-disc /nf-instances`,
   `{apiRoot}/nudm-sdm/v2/{supi}/nssai`). Path variables match whatever they
   are called. Up to four matching operations print in full: URI,
-  operationId, request and response bodies, success codes, callbacks, and the
-  stage-2 operation.
+  operationId, query, header, and path parameters (type, required, enum), the
+  request body with its schema attributes, every response status with its body,
+  headers, and attributes, callbacks, and the stage-2 operation. `detail`
+  opens nested schemas several levels. A schema name (`SmContextCreateData`,
+  `AccessType`) prints its attributes, types, required fields, enums, limits,
+  and the operations that use it; the OpenAPI files' own descriptions are used.
 - A stage-2 operation is mapped only where its stage-3 clause names the
   resource, custom operation, URI, or callback. An unmapped operation is
   listed as such; do not infer its method and path from the API table. Most

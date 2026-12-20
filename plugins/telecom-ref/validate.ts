@@ -120,8 +120,48 @@ function serviceApiIssues(entity: ServiceEntity, byId: ReadonlyMap<string, Entit
   }
 }
 
+/** Every schema or shared response an API, schema, or response names is in components, and each file's source is known. */
+function componentIssues(raw: RawDataset, issues: ValidationIssue[]): void {
+  const { schemas, responses, files } = raw.components;
+  const missing = (id: string, field: string, refs: readonly string[] | undefined, what: string) => {
+    for (const ref of refs ?? []) {
+      if (!(ref in schemas)) issues.push({ id, field, message: `${what} names schema ${ref}, which components.json lacks` });
+    }
+  };
+  for (const [key, schema] of Object.entries(schemas)) {
+    const id = `schema ${key}`;
+    if (!(key.slice(0, key.indexOf("#")) in files)) issues.push({ id, field: "key", message: "its file has no spec and version in components.files" });
+    missing(id, "refs", schema.refs, "it");
+    missing(id, "of", schema.of?.filter((name) => name.includes("#")), "it");
+    for (const prop of schema.props ?? []) missing(id, `props.${prop.name}`, prop.refs, `property ${prop.name}`);
+  }
+  for (const [key, response] of Object.entries(responses)) {
+    for (const body of response.bodies ?? []) missing(`response ${key}`, "bodies", body.refs, "a body");
+  }
+  for (const entity of raw.services) {
+    for (const api of entity.apis) {
+      for (const operation of api.operations) {
+        const id = entity.id;
+        const where = `${api.file} ${operation.method} ${operation.path}`;
+        for (const parameter of operation.parameters) missing(id, "parameters", parameter.refs, `${where} parameter ${parameter.name}`);
+        for (const body of operation.requestBodies) missing(id, "requestBodies", body.refs, where);
+        for (const response of [...operation.responses, ...operation.callbacks.flatMap((callback) => callback.responses)]) {
+          if (response.ref && !(response.ref in responses)) issues.push({ id, field: "responses", message: `${where} ${response.status} names shared response ${response.ref}, which components.json lacks` });
+          for (const body of response.bodies ?? []) missing(id, "responses", body.refs, `${where} ${response.status}`);
+        }
+        const statuses = operation.responses.map((response) => response.status);
+        if (new Set(statuses).size !== statuses.length) issues.push({ id, field: "responses", message: `${where} lists a status twice` });
+        for (const code of operation.success) {
+          if (!statuses.includes(code)) issues.push({ id, field: "responses", message: `${where} succeeds with ${code}, which responses does not list` });
+        }
+      }
+    }
+  }
+}
+
 export function validateDataset(raw: RawDataset): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  componentIssues(raw, issues);
   const byId = new Map<string, Entity>();
   const all: Entity[] = allEntities(raw);
 
