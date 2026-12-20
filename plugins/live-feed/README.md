@@ -8,11 +8,10 @@ remote machine.
 
 ![A test run's progress filling in on a page inline in bb chat as the runner appends JSON lines](media/demo.gif)
 
-([MP4](media/demo.mp4))
-
 ```sh
 bb live init build
 # write live/build.html, which includes build.live.js and calls bbLive.subscribe
+bb live page build   # put the client inline so the page works in every bb client
 echo '{"pct":40,"msg":"built 12/30"}' >> "$BB_THREAD_STORAGE/live/build.jsonl"
 echo '{"done":true}' >> "$BB_THREAD_STORAGE/live/build.jsonl"
 ```
@@ -61,7 +60,19 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
   batch is lost, the server reads the gap from the file. If the host worker
   restarts, the server watches again from the same cursor.
 - **Client.** `<run>.live.js` builds the stream URL from its own `src`, so it
-  points at whichever bb origin served the page.
+  points at whichever bb origin served the page. When the script is inline or
+  embedded as a `data:` URL, the client uses the page's base URL, which
+  inline-vis sets to the served page's address.
+- **Inline pages.** inline-vis renders a page from its HTML in an
+  opaque-origin frame, so a sibling `<script src>` loads through bb's file
+  route without a session cookie, which a signed-in browser (bb's web app,
+  bb connect, a phone) refuses. `bb live page <run>` replaces the page's
+  `<script src="<run>.live.js">` with a `data-bb-live="<run>"` block that holds
+  the client. The host reads the client from disk, so the key never passes
+  through the CLI. Every later client write (a new key, or the frozen copy
+  when the run ends) rewrites those blocks in `live/*.html` too. Frozen
+  clients keep the newest 4 MiB of events so an inlined page stays under
+  inline-vis's 5 MiB limit.
 - **End of a run.** A line whose object has `"done": true` ends the stream.
   Ten minutes later, or when the thread is archived or deleted, or 24
   hours after `init`, the key is revoked and `<run>.live.js` is rewritten with

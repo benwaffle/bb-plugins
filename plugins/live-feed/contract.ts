@@ -39,7 +39,9 @@ const runTarget = { storageRoot, thread: z.string().regex(THREAD_ID_PATTERN), ru
 export const hostContract = defineRpcContract({
   init: {
     input: z.object({ ...runTarget, reset: z.boolean(), client: z.string() }).strict(),
-    output: z.object({ created: z.boolean(), lines: z.number().int().nonnegative() }).strict(),
+    output: z
+      .object({ created: z.boolean(), lines: z.number().int().nonnegative(), pages: z.array(z.string()) })
+      .strict(),
   },
   append: {
     input: z.object({ ...runTarget, lines: z.array(z.string()).min(1).max(1000) }).strict(),
@@ -47,7 +49,12 @@ export const hostContract = defineRpcContract({
   },
   writeClient: {
     input: z.object({ ...runTarget, client: z.string() }).strict(),
-    output: z.object({ written: z.boolean() }).strict(),
+    output: z.object({ written: z.boolean(), pages: z.array(z.string()) }).strict(),
+  },
+  /** Inline the run's current client into the pages in live/ that include it. */
+  inlinePages: {
+    input: z.object(runTarget).strict(),
+    output: z.object({ client: z.boolean(), pages: z.array(z.string()) }).strict(),
   },
   read: {
     input: z

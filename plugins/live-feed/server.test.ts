@@ -189,6 +189,46 @@ describe("bb live init", () => {
   });
 });
 
+describe("bb live page", () => {
+  it("puts the client inline, refreshes it on a new key, and freezes it when the run ends", async () => {
+    const { cli } = await load();
+    const { key } = await initRun(cli);
+    const page = join(root, "live", "build.html");
+    await writeFile(page, '<div id="out"></div>\n<script src="build.live.js"></script>\n<script>bbLive.subscribe({})</script>\n');
+    await symlink(page, join(root, "live", "linked.html"));
+
+    const inlined = await cli("page", "build");
+    expect(inlined.exitCode).toBe(0);
+    expect(inlined.stdout).toContain("build.html");
+    expect(inlined.stdout).not.toContain("linked.html");
+    expect(inlined.stdout).not.toContain(key);
+    let html = await readFile(page, "utf8");
+    expect(html).not.toContain("build.live.js");
+    expect(html).toContain('<script data-bb-live="build">');
+    expect(html).toContain(key);
+    expect(html).toContain("<script>bbLive.subscribe({})</script>");
+    expect((await cli("page", "build")).stdout).toMatch(/no page/);
+
+    const { key: second } = await initRun(cli);
+    html = await readFile(page, "utf8");
+    expect(html).toContain(second);
+    expect(html).not.toContain(key);
+
+    await appendFile(join(root, "live", "build.jsonl"), '{"n":1}\n');
+    expect((await cli("revoke", "build")).exitCode).toBe(0);
+    html = await readFile(page, "utf8");
+    expect(html).not.toContain(second);
+    expect(html).not.toContain("EventSource");
+    expect(html).toContain('{"id":1,"data":{"n":1}}');
+    expect(html.match(/data-bb-live/g)).toHaveLength(1);
+  });
+
+  it("needs a run with a client file", async () => {
+    const { cli } = await load();
+    expect((await cli("page", "missing")).exitCode).toBe(1);
+  });
+});
+
 describe("stream route", () => {
   it("refuses a wrong, missing or other run's key with the same 404", async () => {
     const { harness, cli } = await load();

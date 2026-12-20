@@ -4,7 +4,9 @@
  *
  * - live: opens an EventSource to the plugin's stream route. The URL is
  *   resolved against the script's own `src`, so it points at whichever bb
- *   origin served the page, local or remote.
+ *   origin served the page, local or remote. When inline-vis embeds the
+ *   script as a `data:` URL, it resolves against the page's base URL
+ *   instead, which inline-vis sets to the served page's address.
  * - frozen: written once a run's key is revoked. It carries the run's events
  *   inline and replays them, with no network access.
  *
@@ -43,8 +45,10 @@ export function liveClientSource(config: LiveClientConfig): string {
   var config = ${JSON.stringify(config)};
   var script = document.currentScript;
   ${SHARED}
+  function isHttp(href) { return /^https?:/i.test(href || ""); }
   function streamUrl() {
-    var base = script && script.src ? script.src : document.baseURI;
+    var base = script && isHttp(script.src) ? script.src : document.baseURI;
+    if (!isHttp(base)) return null;
     var url = new URL(config.streamPath, base);
     url.searchParams.set("thread", config.thread);
     url.searchParams.set("run", config.run);
@@ -59,7 +63,12 @@ export function liveClientSource(config: LiveClientConfig): string {
       var finished = false;
       var status = function (value) { call(handlers.onStatus, [value]); };
       status("connecting");
-      var source = new EventSource(streamUrl());
+      var url = streamUrl();
+      if (url === null) {
+        status("unavailable");
+        return function unsubscribe() {};
+      }
+      var source = new EventSource(url);
       var finish = function (value) {
         finished = true;
         source.close();
