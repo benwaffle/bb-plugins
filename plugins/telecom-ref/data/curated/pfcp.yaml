@@ -1,0 +1,94 @@
+# PFCP data the TS 29.244 tables do not carry in machine-readable form. Every
+# value below is read from the cited clause; the build (data/pfcp.py) takes
+# message, IE, and cause values from the spec tables themselves.
+
+# Message names Table 7.3-1 prints differently from the clause heading that defines the message.
+messageNames:
+  # Table 7.3-1 misspells it "Modifcation"; the §7.4.7.2 heading spells it "Modification".
+  17: PFCP Session Set Modification Response
+
+# IE type names that IE tables print differently from Table 8.1.2-1. Values name an IE as Table 8.1.2-1 does.
+ieTypeAliases:
+  # Table 7.5.2.2-5 states IE type 255 for the Redundant Transmission Detection Parameters IE; Table
+  # 8.1.2-1 names IE 255 "Redundant Transmission Parameters" and cites Table 7.5.2.2-5 for it.
+  Redundant Transmission Detection Parameters: Redundant Transmission Parameters
+  # Tables 7.5.8.3-3 and 7.5.4.21-1 misspell the IE type of their MAC Addresses Detected rows.
+  MAC Addressed Detected: MAC Addresses Detected
+  # Table 7.5.4.1-1 prints the IE type of its DNN row as "DNN"; Table 8.1.2-1 has one such IE, APN/DNN.
+  DNN: APN/DNN
+
+# The reference points PFCP messages and IEs run on.
+interfaces:
+  spec: "TS 29.244 §1"
+  # The applicability columns of Table 7.3-1 and of every IE table, by the interface entry each names.
+  columns: {Sxa: Sxa, Sxb: Sxb, Sxc: Sxc, N4: N4, N4mb: N4mb}
+  # TS 29.244 §1 and §4.1: PFCP is also used over the combined Sxa/Sxb reference point of TS 23.214
+  # §4.2.2, which covers the functionality of Sxa and Sxb. A message or IE applicable on Sxa or Sxb is
+  # carried there.
+  combined:
+    Sxa-Sxb: [Sxa, Sxb]
+
+# The header layout, summarized from the cited clauses.
+headers:
+  PFCP:
+    spec: "TS 29.244 §7.2.2"
+    fields:
+      - octets: "1"
+        bits: "8-6"
+        name: Version
+        description: 1 (binary 001) for this version of PFCP (§7.2.2.4.1).
+      - octets: "1"
+        bits: "5-4"
+        name: Spare
+        description: Sent as 0, ignored on receipt.
+      - octets: "1"
+        bits: "3"
+        name: FO (Follow On flag)
+        description: >-
+          1 when another PFCP message follows in the same UDP/IP packet, for PFCP message bundling
+          (§6.5, §7.2.1A). Node related messages set it to 0 (§7.2.2.2).
+      - octets: "1"
+        bits: "2"
+        name: MP (Message Priority flag)
+        description: >-
+          1 when bits 8 to 5 of octet 16 carry the message priority (§7.2.2.4.1). Node related messages,
+          whose header has no octet 16, set it to 0 (§7.2.2.2).
+      - octets: "1"
+        bits: "1"
+        name: S (SEID flag)
+        description: >-
+          1 when the SEID field is present in octets 5 to 12. Node related messages set it to 0; every
+          other PFCP message, the session related ones, sets it to 1 (§7.2.2.4.1).
+      - octets: "2"
+        name: Message Type
+        description: The message type value of Table 7.3-1.
+      - octets: "3-4"
+        name: Message Length
+        description: >-
+          The message length in octets, not counting the first 4 octets of the header; the SEID, when
+          present, and the Sequence Number count (§7.2.2.4.1).
+      - octets: "5-12 (when S = 1)"
+        name: Session Endpoint Identifier (SEID)
+        description: >-
+          Present in session related messages: the SEID the receiving CP or UP function provided for
+          the session. When the peer's SEID is not yet known, as in a PFCP Session Establishment Request,
+          the field is present and set to 0 (§7.2.2.4.1, §7.2.2.4.2).
+      - octets: "13-15 (5-7 when S = 0)"
+        name: Sequence Number
+        description: >-
+          The PFCP sequence number (§7.2.2.4.1). A Version Not Supported Response may carry any value,
+          which the receiver ignores (§7.2.2.2).
+      - octets: "16 (when S = 1)"
+        bits: "8-5"
+        name: Message Priority
+        description: >-
+          When MP = 1, the relative priority of the message, 0 highest to 15 lowest (§7.2.2.4.1).
+      - octets: "16 (when S = 1)"
+        bits: "4-1"
+        name: Spare
+        description: Sent as 0, ignored on receipt.
+      - octets: "8 (when S = 0)"
+        name: Spare
+        description: >-
+          The header of node related messages has no SEID and ends with one spare octet after the
+          Sequence Number (§7.2.2.2).

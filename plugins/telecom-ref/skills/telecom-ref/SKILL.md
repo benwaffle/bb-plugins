@@ -1,6 +1,6 @@
 ---
 name: telecom-ref
-description: "Look up 3GPP Rel-18 Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services (producer, consumers, operations), and protocols with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
+description: "Look up 3GPP Rel-18 Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, PFCP (Sxa/Sxb/Sxc/N4/N4mb) message types, IE tables, IE types, cause values, and the header, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services (producer, consumers, operations), and protocols with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
 ---
 
 # Telecom reference
@@ -9,7 +9,8 @@ The telecom-ref plugin bundles a 3GPP Release 18 reference built from public
 IANA, IETF, and 3GPP sources: every IANA and TS 29.230 Diameter application,
 command, and AVP, every GTP message, IE type, cause value, and extension
 header of TS 29.274 (GTPv2-C, with the Sv messages of TS 29.280), TS 29.060
-(GTPv1-C), and TS 29.281 (GTPv1-U), plus EPC, CUPS, IMS, 5GC, and legacy
+(GTPv1-C), and TS 29.281 (GTPv1-U), every PFCP message, IE type, and
+cause value of TS 29.244, plus EPC, CUPS, IMS, 5GC, and legacy
 interfaces and network functions, the 5GC SBI services of TS 23.502 and related specs (producer,
 consumers, operations, stage-2 and stage-3 clauses), and the protocols the
 interfaces carry. Entries cross-link: AVP → commands that carry it →
@@ -19,7 +20,9 @@ service → producer, consumers, and the reference points it realizes.
 Use it whenever a task needs an AVP or command code, a vendor ID, a data
 type, M/V/P flag rules, the AVPs of a message, a GTP message type, IE type,
 cause value, or extension header value, the IEs of a GTP message with their
-presence (M, C, CO, O) and instance, a GTP header field, or which interface or
+presence (M, C, CO, O) and instance, a PFCP message type, IE type, or cause
+value, the IEs of a PFCP message with their presence and the reference points
+they apply on, a GTP or PFCP header field, or which interface or
 node uses something. Do not recall these from memory; codes, flag rules, and
 IE instances are easy to get wrong. Cite the spec clause the result gives.
 
@@ -28,34 +31,37 @@ IE instances are easy to get wrong. Cite the spec clause the result gives.
 `telecom_ref_lookup({ query, kind?, interface?, limit? })`
 
 - `query`: an abbreviation (`ULR`, `F-TEID`), a name (`Subscription-Data`,
-  `Create Session Request`, `PDU Session Container`), a code (`316`,
+  `Create Session Request`, `PDU Session Container`, `Session Establishment
+  Request`, `Create PDR`), a code (`316`,
   `AVP 1400`, `0x85`), an interface (`S6a`), a network function (`HSS`), an
   SBI service (`Nnrf_NFDiscovery`), a protocol (`PFCP`, `GTPv2-C`), or an
-  entity id (`diam.avp/10415/1400`, `gtp.msg/v2c/32`). A protocol name also
+  entity id (`diam.avp/10415/1400`, `gtp.msg/v2c/32`, `pfcp.msg/50`). A protocol name also
   matches the interfaces that carry it. A query may start with a GTP version
   (`gtpv2`, `gtpv2c`, `gtpv1c`, `gtpu`, `gtpv1u`) and then a kind word
   (`msg`, `ie`, `cause`, `ext`): `gtpv2 32`, `gtpv2 ie 87`,
-  `gtpv2 cause 64`, `gtp-u ext 0x85`.
+  `gtpv2 cause 64`, `gtp-u ext 0x85`. PFCP works the same way: `pfcp 50`,
+  `pfcp ie 56`, `pfcp cause 64`.
 - `kind`: `cmd`, `avp`, `app`, `if`, `nf`, `svc` (SBI service), `proto`,
   `gtpmsg` (GTP message), `gtpie` (GTP IE type), `gtpcause` (GTP cause
-  value), or `gtpext` (GTP extension header).
+  value), `gtpext` (GTP extension header), `pfcpmsg` (PFCP message),
+  `pfcpie` (PFCP IE type), or `pfcpcause` (PFCP cause value).
 - `interface`: an interface name or id, such as `Gx` or `if/Gx`.
 - `protocol`: a protocol name, alias, or id, such as `GTPv2-C`, `GTPv1-C`,
-  `GTP-U` (or `GTPv1-U`), `v2c`, or `proto/GTPv2-C`. It keeps the protocol,
-  its GTP entries, and the interfaces that carry it.
+  `GTP-U` (or `GTPv1-U`), `v2c`, `PFCP`, or `proto/GTPv2-C`. It keeps the
+  protocol, its GTP or PFCP entries, and the interfaces that carry it.
 - `limit`: 1 to 20 matches, 5 by default.
 
 When the query names one entry exactly, the result starts with its full
 entry (children, parents, carrying commands, applications, interfaces, for
-commands every application's message format, and for GTP messages every IE
-table), then lists other matches. With `kind`, `interface`, or `protocol`
+commands every application's message format, and for GTP and PFCP messages
+every IE table), then lists other matches. With `kind`, `interface`, or `protocol`
 set, a single exact match within the filters gets its full entry too, so
 `{ query: "87", kind: "gtpie", protocol: "GTPv2-C" }` prints F-TEID in full.
 
 ## CLI
 
 ```
-bb telecom-ref search <query> [--kind cmd|avp|app|if|nf|svc|proto|gtpmsg|gtpie|gtpcause|gtpext] [--interface <name>] [--protocol <name>] [--limit 1-20] [--json]
+bb telecom-ref search <query> [--kind cmd|avp|app|if|nf|svc|proto|gtpmsg|gtpie|gtpcause|gtpext|pfcpmsg|pfcpie|pfcpcause] [--interface <name>] [--protocol <name>] [--limit 1-20] [--json]
 bb telecom-ref show <id | exact key> [--json]
 bb telecom-ref diagram list [--json]
 bb telecom-ref diagram show <diagram id> [--json]
@@ -108,6 +114,36 @@ Not covered: the octet layouts inside each IE, the condition text of IE
 table rows (read the cited clause), and the S101/S121 messages of
 TS 29.276.
 
+## PFCP
+
+PFCP entries come from TS 29.244 V18.10.0, the newest Rel-18 version in the
+3GPP archive. Every value is read from the spec's own tables: message types
+(Table 7.3-1), the message IE tables (§7.4, §7.5), IE types (Table 8.1.2-1),
+and cause values (Table 8.2.1-1).
+
+- Messages (`pfcp.msg/<type>`): type value, node or session related (the
+  header without or with the SEID), the reply and what it replies to, the
+  reference points the Applicability columns of Table 7.3-1 mark, and the IE
+  tables. Sxa/Sxb (the combined SGW-C + PGW-C case) counts as applicable
+  whenever Sxa or Sxb is.
+- IE tables print one line per row: `name: IE type (value), presence, on
+  Sxa/Sxb/Sxc/N4/N4mb`. A grouped IE's table (Create PDR, then PDI inside it)
+  is nested under its row. A row the spec marks `-` in every Appl. column
+  reads `no Appl. column marked`.
+- IEs (`pfcp.ie/<type>`): name, grouped or not, Fixed, Variable, or
+  Extendable, fixed octets, the defining clause, the grouped IEs it sits in,
+  and the messages that carry it. Table 8.1.2-1 gives some IEs one type per
+  message (Usage Report is 78, 79, or 80; Update BAR 12 or 86); each message
+  table links the one for that message.
+- Causes (`pfcp.cause/<code>`): accepts or rejects a request. Reserved and
+  spare values are left out.
+- `show proto/PFCP` prints the header of §7.2.2 field by field (S, MP, FO,
+  SEID, sequence number, message priority) and lists the messages.
+  Interfaces list their PFCP messages under `PFCP messages`.
+
+Not covered: the octet layouts inside each IE and the condition text of IE
+table rows (read the cited clause).
+
 ## Architecture diagrams
 
 The plugin draws the 3GPP reference architectures, each from the spec
@@ -158,7 +194,8 @@ network function or interface picked, for example
 - Ids: `diam.app/<appId>`, `diam.cmd/<code>`, `diam.avp/<vendor>/<code>`
   (vendor 0 is IETF, 10415 is 3GPP), `if/<name>`, `nf/<name>`,
   `svc/<service>` (`svc/Nsmf_PDUSession`), `proto/<name>` (`proto/PFCP`),
-  `gtp.msg/v2c/32`, `gtp.ie/v2c/87`, `gtp.cause/v2c/16`, `gtp.ext/v1u/133`.
+  `gtp.msg/v2c/32`, `gtp.ie/v2c/87`, `gtp.cause/v2c/16`, `gtp.ext/v1u/133`,
+  `pfcp.msg/50`, `pfcp.ie/1`, `pfcp.cause/64`.
 - Flag rules read like `V M must · P must not`.
 - ABNF lines use `< x >` fixed, `{ x }` required, `[ x ]` optional, with a
   `n*m` repetition prefix.

@@ -1,6 +1,6 @@
 import { entityShortName, entityTitle, gtpLabel, hexByte, KIND_BADGES, vendorLabel, type Dataset } from "./dataset";
 import type { SearchHit } from "./search";
-import type { AvpFlags, AvpRef, Entity, GtpIeRow, GtpIeTable, ProtocolHeader, SpecRef } from "./types";
+import type { AvpFlags, AvpRef, Entity, GtpIeRow, GtpIeTable, PfcpIeRow, PfcpIeTable, ProtocolHeader, SpecRef } from "./types";
 
 /** The nav panel path the page lives under, `/plugins/<pluginId>/<PANEL_PATH>/<entity id>`. */
 export const PANEL_PATH = "ref";
@@ -8,7 +8,7 @@ export const PANEL_PATH = "ref";
 /** How many linked items one detail list prints before "… N more". */
 const LIST_LIMIT = 24;
 
-/** How many IE table rows, nested rows included, one GTP message prints before pointing at its page. */
+/** How many IE table rows, nested rows included, one GTP or PFCP message or grouped IE prints before pointing at its page. */
 const IE_ROW_LIMIT = 160;
 
 export function specLabel(ref: SpecRef): string {
@@ -21,11 +21,14 @@ export function codeLabel(entity: Entity): string | null {
     case "cmd":
     case "avp":
     case "gtpcause":
+    case "pfcpcause":
       return String(entity.code);
     case "app":
       return String(entity.appId);
     case "gtpmsg":
     case "gtpie":
+    case "pfcpmsg":
+    case "pfcpie":
       return String(entity.type);
     case "gtpext":
       return hexByte(entity.type);
@@ -110,6 +113,7 @@ export function factLine(entity: Entity, dataset: Dataset): string {
       parts.push(`${entity.endpoints.map((id) => id.replace(/^nf\//, "")).join(" ↔ ")}`);
       if (entity.protocol) parts.push(entity.protocol);
       if (entity.gtpMessages.length > 0) parts.push(plural(entity.gtpMessages.length, "GTP message"));
+      if (entity.pfcpMessages.length > 0) parts.push(plural(entity.pfcpMessages.length, "PFCP message"));
       break;
     case "nf":
       if (entity.generations.length > 0) parts.push(entity.generations.join("/"));
@@ -152,9 +156,39 @@ export function factLine(entity: Entity, dataset: Dataset): string {
     case "gtpext":
       parts.push(`${gtpLabel(entity.id)} extension header ${hexByte(entity.type)} (${entity.type})`);
       break;
+    case "pfcpmsg": {
+      parts.push(`PFCP message type ${entity.type}`, PFCP_SCOPE[entity.scope]);
+      const reply = entity.reply ? dataset.byId.get(entity.reply) : undefined;
+      if (reply?.kind === "pfcpmsg") parts.push(`reply: ${reply.name} (${reply.type})`);
+      const asked = entity.replyTo.map((id) => dataset.byId.get(id)).filter((m) => m?.kind === "pfcpmsg");
+      if (asked.length > 0) parts.push(`replies to ${asked.map((m) => (m?.kind === "pfcpmsg" ? `${m.name} (${m.type})` : "")).join(", ")}`);
+      if (entity.interfaces.length > 0) parts.push(`on ${entity.interfaces.map((id) => id.replace(/^if\//, "")).join(", ")}`);
+      break;
+    }
+    case "pfcpie":
+      parts.push(`PFCP IE type ${entity.type}`);
+      if (entity.grouped) parts.push("grouped");
+      if (entity.length) parts.push(entity.length);
+      if (entity.fixedOctets) parts.push(`fixed octets: ${entity.fixedOctets}`);
+      parts.push(`in ${plural(entity.carriedIn.length, "message")}`);
+      break;
+    case "pfcpcause":
+      parts.push(`PFCP cause ${entity.code}`, PFCP_CAUSE_CATEGORY[entity.category]);
+      break;
   }
   return parts.join(" · ");
 }
+
+/** What a PFCP message's Table 7.3-1 group says about its header (TS 29.244 §7.2.2). */
+const PFCP_SCOPE = {
+  node: "node related (header without SEID, S = 0)",
+  session: "session related (header with SEID, S = 1)",
+} as const;
+
+const PFCP_CAUSE_CATEGORY = {
+  acceptance: "acceptance in a response",
+  rejection: "rejection in a response",
+} as const;
 
 const CAUSE_CATEGORY = {
   request: "sent in a request or initial message",
@@ -174,22 +208,39 @@ export function ieRowLine(row: GtpIeRow, dataset: Dataset): string {
   return `${row.name}: ${facts.filter(Boolean).join(", ")}`;
 }
 
+/** One PFCP IE row: "CP F-SEID: F-SEID (57), M, on Sxa/Sxb/Sxc/N4/N4mb"; a row the spec marks for no reference point says so. */
+export function pfcpIeRowLine(row: PfcpIeRow, dataset: Dataset): string {
+  const ie = dataset.byId.get(row.ie);
+  const type = ie?.kind === "pfcpie" ? `${row.type} (${ie.type})` : row.type;
+  const on = row.applicability.length > 0 ? `on ${row.applicability.join("/")}` : "no Appl. column marked";
+  return `${row.name}: ${[type, row.presence || null, on].filter(Boolean).join(", ")}`;
+}
+
+interface IeTableShape<Row> {
+  rows: readonly Row[];
+}
+
 /** An IE table as indented markdown lines, grouped IEs nested under their row, at most `budget` rows. */
-function ieTableLines(table: GtpIeTable, dataset: Dataset, depth: number, budget: { left: number }): string[] {
+function ieTableLines<Row extends { group: (IeTableShape<Row> & { title: string; table: string }) | null }>(
+  table: IeTableShape<Row>,
+  line: (row: Row) => string,
+  depth: number,
+  budget: { left: number },
+): string[] {
   const lines: string[] = [];
   const indent = "  ".repeat(depth);
   for (const row of table.rows) {
     if (budget.left <= 0) break;
     budget.left -= 1;
     const group = row.group ? ` — ${row.group.title} (Table ${row.group.table}):` : "";
-    lines.push(`${indent}- ${ieRowLine(row, dataset)}${group}`);
-    if (row.group) lines.push(...ieTableLines(row.group, dataset, depth + 1, budget));
+    lines.push(`${indent}- ${line(row)}${group}`);
+    if (row.group) lines.push(...ieTableLines(row.group, line, depth + 1, budget));
   }
   return lines;
 }
 
-function countRows(table: GtpIeTable): number {
-  return table.rows.reduce((sum, row) => sum + 1 + (row.group ? countRows(row.group) : 0), 0);
+function countRows(table: GtpIeTable | PfcpIeTable): number {
+  return table.rows.reduce((sum: number, row: GtpIeRow | PfcpIeRow) => sum + 1 + (row.group ? countRows(row.group) : 0), 0);
 }
 
 function headerLines(header: ProtocolHeader): string[] {
@@ -203,8 +254,12 @@ function names(dataset: Dataset, ids: readonly string[]): string {
   const shown = ids.slice(0, LIST_LIMIT).map((id) => {
     const entity = dataset.byId.get(id);
     if (!entity) return id;
-    if (entity.kind === "avp" || entity.kind === "cmd" || entity.kind === "gtpcause") return `${entityShortName(entity)} (${entity.code})`;
-    if (entity.kind === "gtpmsg" || entity.kind === "gtpie") return `${entityShortName(entity)} (${entity.type})`;
+    if (entity.kind === "avp" || entity.kind === "cmd" || entity.kind === "gtpcause" || entity.kind === "pfcpcause") {
+      return `${entityShortName(entity)} (${entity.code})`;
+    }
+    if (entity.kind === "gtpmsg" || entity.kind === "gtpie" || entity.kind === "pfcpmsg" || entity.kind === "pfcpie") {
+      return `${entityShortName(entity)} (${entity.type})`;
+    }
     if (entity.kind === "gtpext") return `${entityShortName(entity)} (${hexByte(entity.type)})`;
     return entityShortName(entity);
   });
@@ -270,6 +325,7 @@ export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string)
       section("Applications", entity.apps);
       section("SBI services", entity.services);
       section("GTP messages", entity.gtpMessages);
+      section("PFCP messages", entity.pfcpMessages);
       break;
     case "nf":
       section("Interfaces", entity.interfaces);
@@ -309,7 +365,7 @@ export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string)
       const budget = { left: IE_ROW_LIMIT };
       for (const table of entity.ieTables) {
         lines.push(`${table.title} (Table ${table.table}, ${specLabel(table.spec)}), name: IE type, presence, instance:`);
-        lines.push(...ieTableLines(table, dataset, 0, budget));
+        lines.push(...ieTableLines(table, (row: GtpIeRow) => ieRowLine(row, dataset), 0, budget));
       }
       const total = entity.ieTables.reduce((sum, table) => sum + countRows(table), 0);
       if (total > IE_ROW_LIMIT) lines.push(`… ${total - IE_ROW_LIMIT} more IE rows; see the page.`);
@@ -325,6 +381,32 @@ export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string)
       break;
     case "gtpext":
       lines.push(`Comprehension (bits 8 and 7 of the type): ${entity.comprehension}`);
+      break;
+    case "pfcpmsg": {
+      section("Interfaces", entity.interfaces);
+      const budget = { left: IE_ROW_LIMIT };
+      for (const table of entity.ieTables) {
+        lines.push(`${table.title} (Table ${table.table}, ${specLabel(table.spec)}), name: IE type, presence, applicability:`);
+        lines.push(...ieTableLines(table, (row: PfcpIeRow) => pfcpIeRowLine(row, dataset), 0, budget));
+      }
+      const total = entity.ieTables.reduce((sum, table) => sum + countRows(table), 0);
+      if (total > IE_ROW_LIMIT) lines.push(`… ${total - IE_ROW_LIMIT} more IE rows; see the page.`);
+      if (entity.ieTables.length === 0) lines.push("No IE table: the message carries only the PFCP header.");
+      break;
+    }
+    case "pfcpie":
+      if (entity.table) {
+        const budget = { left: IE_ROW_LIMIT };
+        lines.push(`${entity.table.title} (Table ${entity.table.table}, ${specLabel(entity.table.spec)}), name: IE type, presence, applicability:`);
+        lines.push(...ieTableLines(entity.table, (row: PfcpIeRow) => pfcpIeRowLine(row, dataset), 0, budget));
+        const total = countRows(entity.table);
+        if (total > IE_ROW_LIMIT) lines.push(`… ${total - IE_ROW_LIMIT} more IE rows; see the page.`);
+      }
+      section("Carried in", entity.carriedIn);
+      section("Inside", entity.parents);
+      section("Interfaces", entity.interfaces);
+      break;
+    case "pfcpcause":
       break;
   }
   if (entity.spec.length > 0) lines.push(`Spec: ${entity.spec.map(specLabel).join("; ")}`);

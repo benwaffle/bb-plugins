@@ -1358,6 +1358,18 @@
     and usage reporting rules, and the UPF reports usage and events.
   spec: ["TS 23.501 §4.2.7", "TS 29.244"]
 
+- id: N4mb
+  name: N4mb
+  generations: [5G]
+  endpoints: [MB-SMF, MB-UPF]
+  protocol: PFCP
+  aliases: []
+  description: >-
+    The reference point between the MB-SMF and the MB-UPF for 5G multicast and broadcast services. The
+    MB-SMF sets up and modifies N4mb sessions that tell the MB-UPF how to receive and deliver MBS data,
+    and the MB-UPF reports events such as the arrival of downlink MBS data.
+  spec: ["TS 23.247 §5.3.1", "TS 23.247 §8.1.1", "TS 29.244 §1"]
+
 - id: N6
   name: N6
   generations: [5G]

@@ -2,7 +2,8 @@
 
 A searchable 3GPP Release 18 reference inside bb: Diameter applications,
 commands, and AVPs, GTPv2-C, GTPv1-C, and GTPv1-U messages, IEs, cause
-values, and extension headers, EPC, CUPS, IMS, and 5GC reference points,
+values, and extension headers, PFCP messages, IEs, and cause values, EPC,
+CUPS, IMS, and 5GC reference points,
 network functions, 5GC SBI services, and protocols, all cross-linked. An AVP page links to the commands that carry it, the grouped
 AVPs that contain it, its applications, their interfaces, and the network
 functions at each end. Every entry cites the spec clause that defines it.
@@ -30,7 +31,9 @@ bb plugin install path:. --plugin telecom-ref
   `AVP 1400`), an interface (`S6a`, `Sxb`), a network function (`HSS`), an SBI service
   (`Nsmf_PDUSession`), a protocol (`PFCP`, which also lists the interfaces
   that carry it), or a GTP message, IE, cause, or extension header
-  (`Create Session Request`, `F-TEID`, `gtpv2 32`, `0x85`). Arrow keys
+  (`Create Session Request`, `F-TEID`, `gtpv2 32`, `0x85`), or a PFCP
+  message, IE, or cause (`Session Establishment Request`, `Create PDR`,
+  `pfcp 50`, `pfcp cause 64`). Arrow keys
   move through the results and Enter opens one. Search runs in the page
   against a prebuilt index, so it needs no server round trip.
 - The sidebar filters results by type and by interface and lists recently
@@ -71,6 +74,7 @@ bb plugin install path:. --plugin telecom-ref
 | GTPv2-C | TS 29.274 V18.8.0, Sv messages TS 29.280 V18.0.0 | All message types with reply pairing, interfaces, and IE tables (presence, instance, grouped IEs); all IE types; all cause values; the header |
 | GTPv1-C | TS 29.060 V18.0.0 | All GTP-C message types with IE tables; all IE types, cause values, and extension headers; the header |
 | GTPv1-U | TS 29.281 V18.4.0 | All message types with IE tables, IE types, and extension headers; the header; UDP port 2152 and the interfaces of §1 |
+| PFCP | TS 29.244 V18.10.0 | All message types (Table 7.3-1) with reply pairing, reference points, and IE tables (§7.4, §7.5: presence, applicability on Sxa, Sxb, Sxc, N4, N4mb, grouped IEs); all IE types (Table 8.1.2-1); all cause values (§8.2.1); the header (§7.2.2) |
 
 Every AVP that the in-scope applications carry, directly or inside a grouped
 AVP, has a summary: S6a/S6d and S13 (TS 29.272), Cx/Dx (TS 29.229), Sh
@@ -94,6 +98,12 @@ reference has no interface entries for yet. Message IE tables give the IE
 type, presence, and instance but not the condition text, and no IE has its
 octet layout.
 
+PFCP values come from TS 29.244 the same way: Table 7.3-1, Table 8.1.2-1,
+Table 8.2.1-1, and every IE table of §7.4 and §7.5. A message's reference
+points are the Applicability columns of Table 7.3-1; an IE row's are the
+Appl. columns of its table. N4mb and the MB-UPF come from TS 23.247.
+Condition text and IE octet layouts are not included.
+
 Known gaps: TS 32.299 ships as a Word 97 file whose AVP tables do not convert,
 so its charging AVPs have types (from TS 29.230) but no flag rules. Some IETF
 AVPs from RFCs without a flag table have no flag rules either.
@@ -106,6 +116,9 @@ needs no network access. To regenerate it (macOS, for `textutil`):
 ```sh
 npm run data            # uv run data/build.py
 ```
+
+`uv run data/build.py --only pfcp` rebuilds only the PFCP entries on top of
+the committed JSON. TS 29.244 is a .docx, so this works without `textutil`.
 
 `data/build.py` downloads the IANA registries, the RFCs, and the Rel-18 spec
 archives into `data/.cache/` (ignored by git), the GTP specs from the
@@ -147,3 +160,6 @@ The curated files:
 - `curated/gtp.yaml`: GTP header layouts, IE names that message tables spell
   differently from the IE type table, and the interfaces of GTPv1 messages.
   `data/gtp.py` reads the GTP tables.
+- `curated/pfcp.yaml`: the PFCP header layout, IE names that message tables
+  spell differently from Table 8.1.2-1, and the Appl. columns' interfaces.
+  `data/pfcp.py` reads the PFCP tables.

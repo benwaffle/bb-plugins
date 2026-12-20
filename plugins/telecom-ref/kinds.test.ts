@@ -48,6 +48,9 @@ describe("kind badges", () => {
       gtpie: "GTP IE",
       gtpcause: "GTP cause",
       gtpext: "GTP ext header",
+      pfcpmsg: "PFCP message",
+      pfcpie: "PFCP IE",
+      pfcpcause: "PFCP cause",
     });
     expect(new Set(KINDS.map((kind) => KIND_STYLES[kind].hue)).size).toBe(KINDS.length);
   });

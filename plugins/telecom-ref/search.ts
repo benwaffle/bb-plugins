@@ -14,7 +14,7 @@ export interface SearchFilters {
   kinds?: readonly EntityKind[];
   /** An interface id ("if/S6a"); keeps entities that belong to it. */
   interface?: string | null;
-  /** A protocol id ("proto/GTPv2-C"); keeps the protocol, its messages, IEs, causes, and extension headers, and the interfaces that carry it. */
+  /** A protocol id ("proto/GTPv2-C", "proto/PFCP"); keeps the protocol, its messages, IEs, causes, and extension headers, and the interfaces that carry it. */
   protocol?: string | null;
 }
 
@@ -27,56 +27,61 @@ export interface SearchHit {
   match: MatchKind;
 }
 
-/** Leading words that name a kind: "AVP 1400", "cmd ULR", "interface S6a", "ie 87". */
-const KIND_WORDS: Record<string, EntityKind> = {
-  avp: "avp",
-  avps: "avp",
-  cmd: "cmd",
-  command: "cmd",
-  commands: "cmd",
-  app: "app",
-  application: "app",
-  if: "if",
-  interface: "if",
-  nf: "nf",
-  node: "nf",
-  svc: "svc",
-  service: "svc",
-  services: "svc",
-  proto: "proto",
-  protocol: "proto",
-  msg: "gtpmsg",
-  message: "gtpmsg",
-  ie: "gtpie",
-  cause: "gtpcause",
-  ext: "gtpext",
-  exthdr: "gtpext",
+/** Leading words that name a kind: "AVP 1400", "cmd ULR", "interface S6a", "ie 87". Message, IE, and cause words name the GTP and the PFCP kind. */
+const KIND_WORDS: Record<string, readonly EntityKind[]> = {
+  avp: ["avp"],
+  avps: ["avp"],
+  cmd: ["cmd"],
+  command: ["cmd"],
+  commands: ["cmd"],
+  app: ["app"],
+  application: ["app"],
+  if: ["if"],
+  interface: ["if"],
+  nf: ["nf"],
+  node: ["nf"],
+  svc: ["svc"],
+  service: ["svc"],
+  services: ["svc"],
+  proto: ["proto"],
+  protocol: ["proto"],
+  msg: ["gtpmsg", "pfcpmsg"],
+  message: ["gtpmsg", "pfcpmsg"],
+  ie: ["gtpie", "pfcpie"],
+  cause: ["gtpcause", "pfcpcause"],
+  ext: ["gtpext"],
+  exthdr: ["gtpext"],
 };
 
-/** Leading words, normalized, that name a GTP version: "gtpv2 32", "gtp-u 255", "GTPv2-C ie 87". */
+/** Leading words, normalized, that name a GTP version or PFCP: "gtpv2 32", "gtp-u 255", "GTPv2-C ie 87", "pfcp cause 64". */
 const PROTOCOL_WORDS: Record<string, string> = {
   gtpv2: "proto/GTPv2-C",
   gtpv2c: "proto/GTPv2-C",
   gtpv1c: "proto/GTPv1-C",
   gtpu: "proto/GTP-U",
   gtpv1u: "proto/GTP-U",
+  pfcp: "proto/PFCP",
 };
 
 /**
- * Ties between equal matches go to the kind people look up most. GTP kinds sit between the
- * Diameter ones so that equal matches keep the order they had before GTP entries existed.
+ * Ties between equal matches go to the kind people look up most. GTP and PFCP kinds sit between the
+ * Diameter ones so that equal matches keep the order they had before GTP and PFCP entries existed,
+ * each PFCP kind just after its GTP counterpart.
  */
 const KIND_ORDER: Record<EntityKind, number> = {
   cmd: 7,
   gtpmsg: 6.5,
+  pfcpmsg: 6.25,
   proto: 6,
   app: 5,
   if: 4,
   svc: 3,
   nf: 2,
   gtpie: 1.5,
+  pfcpie: 1.25,
   avp: 1,
   gtpcause: 0.5,
+  pfcpcause: 0.375,
   gtpext: 0.25,
 };
 
@@ -86,12 +91,13 @@ interface ParsedQuery {
   whole: string;
   words: string[];
   phrase: string;
-  kindHint: EntityKind | null;
+  /** The kinds a leading kind word names; empty when there is none. */
+  kindHint: readonly EntityKind[];
   /** A protocol id the query's leading word names. */
   protocolHint: string | null;
 }
 
-/** Reads up to two leading hint words, a GTP version then a kind ("gtpv2 ie 87"), when words follow them. */
+/** Reads up to two leading hint words, a GTP version or PFCP then a kind ("gtpv2 ie 87", "pfcp ie 56"), when words follow them. */
 export function parseQuery(query: string): ParsedQuery {
   const whole = normalize(query);
   let words = query.trim().split(/\s+/).filter(Boolean);
@@ -101,10 +107,10 @@ export function parseQuery(query: string): ParsedQuery {
     protocolHint = PROTOCOL_WORDS[firstWord] ?? null;
     words = words.slice(1);
   }
-  let kindHint: EntityKind | null = null;
+  let kindHint: readonly EntityKind[] = [];
   const first = words[0]?.toLowerCase();
-  if (words.length > 1 && first !== undefined && first in KIND_WORDS) {
-    kindHint = KIND_WORDS[first] ?? null;
+  if (words.length > 1 && first !== undefined && Object.hasOwn(KIND_WORDS, first)) {
+    kindHint = KIND_WORDS[first] ?? [];
     words = words.slice(1);
   }
   const phrase = words.join(" ").toLowerCase();
@@ -178,7 +184,7 @@ export function search(dataset: Dataset, query: string, filters: SearchFilters =
     }
     if (scored === null) continue;
     let score = scored.score + KIND_ORDER[entity.kind];
-    if (parsed.kindHint === entity.kind) score += 60;
+    if (parsed.kindHint.includes(entity.kind)) score += 60;
     if (parsed.protocolHint !== null && entityProtocols(entity).includes(parsed.protocolHint)) score += 60;
     // Between equal matches, prefer entries this reference describes or gives formats for.
     if (entity.description) score += 3;

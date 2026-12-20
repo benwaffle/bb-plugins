@@ -13,12 +13,21 @@ Downloads (cached under data/.cache/):
   - The newest Rel-18 versions of the GTP specs from the 3GPP FTP archive:
     TS 29.274 (GTPv2-C), TS 29.280 (Sv), TS 29.281 (GTPv1-U), TS 29.060
     (GTPv1-C), for message, IE, cause, and extension header tables.
+  - The newest Rel-18 version of TS 29.244 (PFCP) from the same archive, for
+    its message, IE, and cause tables.
 
 Merges curated YAML under data/curated/ (applications, interfaces, network
 functions, and per-spec descriptions), computes reverse cross-links, writes
 the JSON the plugin bundles, and runs the plugin's dataset validator.
 
 Run from the plugin directory: uv run data/build.py [--offline]
+
+`--only pfcp` rebuilds only the PFCP entries and what links to them (the
+PFCP protocol and its reference points, the network functions and interfaces
+curated since the last full build, TS 29.244 spec versions, the search index,
+and meta) on top of the committed data/*.json, with the same code the full
+build runs. It needs only TS 29.244, for machines that cannot convert the
+Word 97 specs a full build reads.
 """
 
 from __future__ import annotations
@@ -41,6 +50,7 @@ import docx
 import yaml
 
 import gtp
+import pfcp
 from parse import (
     SERVICE_NAME,
     CommandFormat,
@@ -84,6 +94,8 @@ SPEC_FOLDER = "https://www.3gpp.org/ftp/Specs/latest/Rel-{rel}/{series}_series/"
 SPEC_ARCHIVE = "https://www.3gpp.org/ftp/Specs/archive/{series}_series/{number}/"
 # The GTP specs, read from the archive's newest Rel-18 version.
 GTP_SPECS = ("29.274", "29.280", "29.281", "29.060")
+# The PFCP spec, read the same way.
+PFCP_SPEC = "29.244"
 USER_AGENT = "Mozilla/5.0 (compatible; telecom-ref-build/1.0)"
 
 VENDOR_IETF = 0
@@ -217,6 +229,8 @@ class Model:
     services: dict[str, dict] = field(default_factory=dict)
     # The GTP spec documents by number ("29.274").
     gtp_docs: dict[str, Path] = field(default_factory=dict)
+    # The TS 29.244 document.
+    pfcp_doc: Path | None = None
 
 
 def ref(doc: str, model: Model, clause: str | None = None) -> dict:
@@ -571,6 +585,16 @@ def load_gtp(model: Model, offline: bool) -> None:
         print(f"  TS {number} V{source.version}", file=sys.stderr)
 
 
+def load_pfcp(model: Model, offline: bool) -> None:
+    source = archive_spec(PFCP_SPEC, offline)
+    if source.path is None:
+        raise SystemExit(f"TS {PFCP_SPEC}: the archive holds no Word document")
+    model.spec_versions[f"TS {PFCP_SPEC}"] = source.version
+    model.sources.append({"name": f"3GPP TS {PFCP_SPEC} V{source.version}", "url": source.url})
+    model.pfcp_doc = source.path
+    print(f"  TS {PFCP_SPEC} V{source.version}", file=sys.stderr)
+
+
 def sbi_catalogue(offline: bool) -> list[tuple[str, str]]:
     """Every service the configured specs name, with the clause that names it, for the coverage audit."""
     model = Model()
@@ -638,6 +662,60 @@ def resolve(name: str, doc: str, index: NameIndex, aliases: dict[str, str]) -> s
     return avp_id(*key)
 
 
+def ref_lister(model: Model):
+    """Curated spec references ("TS 23.501 §4.2.7" or {doc, clause}) to SpecRef dicts with the doc's version."""
+
+    def ref_list(refs: list) -> list[dict]:
+        out = []
+        for r in refs:
+            if isinstance(r, str):
+                doc, _, clause = r.partition("§")
+                out.append(ref(doc.strip(), model, clause.strip() or None))
+            else:
+                out.append(ref(r["doc"], model, r.get("clause")))
+        return out
+
+    return ref_list
+
+
+def nf_entity(nf: dict, ref_list) -> dict:
+    nid = f"nf/{nf['id']}"
+    return {
+        "id": nid,
+        "kind": "nf",
+        "name": nf["name"],
+        "fullName": nf.get("fullName"),
+        "generations": nf.get("generations", []),
+        "description": nf.get("description"),
+        "replaces": [f"nf/{x}" for x in nf.get("replaces", [])],
+        "replacedBy": [],
+        "aliases": nf.get("aliases", []),
+        "spec": ref_list(nf.get("spec", [])),
+        "interfaces": [],
+        "services": [],
+    }
+
+
+def interface_entity(item: dict, ref_list) -> dict:
+    iid = f"if/{item['id']}"
+    return {
+        "id": iid,
+        "kind": "if",
+        "name": item["name"],
+        "generations": item.get("generations", []),
+        "endpoints": [f"nf/{e}" for e in item.get("endpoints", [])],
+        "protocol": item.get("protocol"),
+        "apps": [app_id(a) for a in item.get("apps", [])],
+        "protocols": [],
+        "services": [],
+        "gtpMessages": [],
+        "pfcpMessages": [],
+        "description": item.get("description"),
+        "aliases": item.get("aliases", []),
+        "spec": ref_list(item.get("spec", [])),
+    }
+
+
 def assemble(model: Model) -> dict[str, list[dict]]:
     apps_yaml = load_yaml(CURATED / "apps.yaml") or {}
     curated_apps = apps_yaml.get("apps") or {}
@@ -652,16 +730,7 @@ def assemble(model: Model) -> dict[str, list[dict]]:
 
     index = resolve_name_index(model)
     unresolved: dict[str, int] = {}
-
-    def ref_list(refs: list) -> list[dict]:
-        out = []
-        for r in refs:
-            if isinstance(r, str):
-                doc, _, clause = r.partition("§")
-                out.append(ref(doc.strip(), model, clause.strip() or None))
-            else:
-                out.append(ref(r["doc"], model, r.get("clause")))
-        return out
+    ref_list = ref_lister(model)
 
     # Grouped AVP children, keyed by AVP id. The defining spec wins over a
     # spec that repeats another's definition.
@@ -842,21 +911,7 @@ def assemble(model: Model) -> dict[str, list[dict]]:
     # ---- interfaces and network functions
     nfs_out: dict[str, dict] = {}
     for nf in nfs:
-        nid = f"nf/{nf['id']}"
-        nfs_out[nid] = {
-            "id": nid,
-            "kind": "nf",
-            "name": nf["name"],
-            "fullName": nf.get("fullName"),
-            "generations": nf.get("generations", []),
-            "description": nf.get("description"),
-            "replaces": [f"nf/{x}" for x in nf.get("replaces", [])],
-            "replacedBy": [],
-            "aliases": nf.get("aliases", []),
-            "spec": ref_list(nf.get("spec", [])),
-            "interfaces": [],
-            "services": [],
-        }
+        nfs_out[f"nf/{nf['id']}"] = nf_entity(nf, ref_list)
     for nid, nf in nfs_out.items():
         for old in nf["replaces"]:
             if old in nfs_out:
@@ -865,21 +920,7 @@ def assemble(model: Model) -> dict[str, list[dict]]:
     interfaces_out: dict[str, dict] = {}
     for item in interfaces:
         iid = f"if/{item['id']}"
-        interfaces_out[iid] = {
-            "id": iid,
-            "kind": "if",
-            "name": item["name"],
-            "generations": item.get("generations", []),
-            "endpoints": [f"nf/{e}" for e in item.get("endpoints", [])],
-            "protocol": item.get("protocol"),
-            "apps": [app_id(a) for a in item.get("apps", [])],
-            "protocols": [],
-            "services": [],
-            "gtpMessages": [],
-            "description": item.get("description"),
-            "aliases": item.get("aliases", []),
-            "spec": ref_list(item.get("spec", [])),
-        }
+        interfaces_out[iid] = interface_entity(item, ref_list)
         for endpoint in interfaces_out[iid]["endpoints"]:
             if endpoint in nfs_out:
                 nfs_out[endpoint]["interfaces"].append(iid)
@@ -888,8 +929,9 @@ def assemble(model: Model) -> dict[str, list[dict]]:
                 apps_out[a]["interfaces"].append(iid)
 
     gtp_config = load_yaml(CURATED / "gtp.yaml") or {}
+    pfcp_config = load_yaml(CURATED / "pfcp.yaml") or {}
     protocols_out = assemble_protocols(load_yaml(CURATED / "protocols.yaml") or [], interfaces_out, ref_list,
-                                       gtp_config.get("headers") or {})
+                                       protocol_headers(gtp_config, pfcp_config))
     services_out = assemble_services(model, nfs_out, interfaces_out, ref)
     gtp_log: list[str] = []
     gtp_data = [gtp.read_v2(model.gtp_docs, gtp_config, gtp_log),
@@ -899,6 +941,7 @@ def assemble(model: Model) -> dict[str, list[dict]]:
                                nfs_out, interfaces_out, protocols_out, gtp_log)
     for line in gtp_log:
         print(f"  {line}", file=sys.stderr)
+    pfcp_out = assemble_pfcp(model, pfcp_config, interfaces_out, protocols_out)
 
     for cmd in commands_out.values():
         cmd["interfaces"] = sorted({i for a in cmd["apps"] if a in apps_out for i in apps_out[a]["interfaces"]})
@@ -925,14 +968,31 @@ def assemble(model: Model) -> dict[str, list[dict]]:
         "services": list(services_out.values()),
         "protocols": list(protocols_out.values()),
         **gtp_out,
+        **pfcp_out,
     }
+
+
+def protocol_headers(gtp_config: dict, pfcp_config: dict) -> dict[str, dict]:
+    """The header layouts curated in gtp.yaml and pfcp.yaml, by protocol name."""
+    return {**(gtp_config.get("headers") or {}), **(pfcp_config.get("headers") or {})}
+
+
+def assemble_pfcp(model: Model, config: dict, interfaces_out: dict[str, dict], protocols_out: dict[str, dict]) -> dict:
+    if model.pfcp_doc is None:
+        raise SystemExit("TS 29.244 is not loaded")
+    log: list[str] = []
+    out = pfcp.assemble(pfcp.read(model.pfcp_doc, config), config, lambda doc, clause=None: ref(doc, model, clause),
+                        interfaces_out, protocols_out, log)
+    for line in log:
+        print(f"  {line}", file=sys.stderr)
+    return out
 
 
 def assemble_protocols(protocols: list[dict], interfaces_out: dict[str, dict], ref_list,
                        headers: dict[str, dict]) -> dict[str, dict]:
     """Protocol entities, linked to the interfaces whose protocol text matches them or that they list.
 
-    `headers` holds the header layouts curated in gtp.yaml, by protocol name.
+    `headers` holds the header layouts curated in gtp.yaml and pfcp.yaml, by protocol name.
     """
     out: dict[str, dict] = {}
     for item in protocols:
@@ -1148,6 +1208,14 @@ def search_keys(entity: dict, protocol_names: dict[str, list[str]]) -> list[str]
         keys += [entity["name"], str(entity["code"])]
     elif kind == "gtpext":
         keys += [entity["name"], f"0x{entity['type']:02x}", str(entity["type"])]
+    elif kind == "pfcpmsg":
+        # Agents and stage-2 specs often drop the "PFCP" prefix: "Session Establishment Request".
+        keys += [entity["name"], pfcp.short_message(entity["name"]), str(entity["type"])]
+    elif kind == "pfcpie":
+        # "Usage Report (Session Report Request)" is also looked up as "Usage Report".
+        keys += [entity["name"], pfcp.bare_name(entity["name"]), str(entity["type"])]
+    elif kind == "pfcpcause":
+        keys += [entity["name"], str(entity["code"])]
     out: list[str] = []
     for key in keys:
         normalized = norm_key(key)
@@ -1156,20 +1224,98 @@ def search_keys(entity: dict, protocol_names: dict[str, list[str]]) -> list[str]
     return out
 
 
+# The entity arrays, one data/<name>.json file each, in search index order.
+DATASET_GROUPS = ("commands", "apps", "interfaces", "nfs", "services", "protocols", "avps",
+                  "gtpMessages", "gtpIes", "gtpCauses", "gtpExtensions", "pfcpMessages", "pfcpIes", "pfcpCauses")
+
+
 def build_search(dataset: dict[str, list[dict]]) -> list[list]:
     protocol_names: dict[str, list[str]] = {}
     for proto in dataset["protocols"]:
         for iid in proto["interfaces"]:
             protocol_names.setdefault(iid, []).append(proto["name"])
     docs = []
-    for group in ("commands", "apps", "interfaces", "nfs", "services", "protocols", "avps",
-                  "gtpMessages", "gtpIes", "gtpCauses", "gtpExtensions"):
+    for group in DATASET_GROUPS:
         for entity in dataset[group]:
             docs.append([entity["id"], search_keys(entity, protocol_names)])
     return docs
 
 
 # --------------------------------------------------------------------------
+
+
+def patch_pfcp(offline: bool) -> tuple[Model, dict[str, list[dict]]]:
+    """The committed dataset with its PFCP entries rebuilt; see `--only pfcp` in the module docstring.
+
+    Entries the full build derives from specs other than TS 29.244 are kept as committed. Network
+    functions, interfaces, and protocols are rebuilt from the curated YAML with the full build's own
+    functions, keeping the links other specs gave them (services, GTP messages), so curated additions
+    land where a full build would put them.
+    """
+    model = Model()
+    print("3GPP PFCP spec", file=sys.stderr)
+    load_pfcp(model, offline)
+    committed = {name: json.loads((DATA / f"{name}.json").read_text("utf-8"))
+                 for name in DATASET_GROUPS if not name.startswith("pfcp")}
+    meta = json.loads((DATA / "meta.json").read_text("utf-8"))
+    added_versions = {doc for doc, version in model.spec_versions.items() if meta["specVersions"].get(doc) != version}
+    model.spec_versions = {**meta["specVersions"], **model.spec_versions}
+    model.sources = [s for s in meta["sources"] if f"TS {PFCP_SPEC} " not in s["name"]] + model.sources
+    ref_list = ref_lister(model)
+
+    # Spec references to a spec whose version this run adds, as ref() writes them in a full build.
+    def stamp(value):
+        if isinstance(value, dict):
+            if isinstance(value.get("doc"), str) and value["doc"] in added_versions and set(value) <= {"doc", "version", "clause"}:
+                return ref(value["doc"], model, value.get("clause"))
+            return {k: stamp(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [stamp(v) for v in value]
+        return value
+
+    committed = stamp(committed)
+    old_nfs = {nf["id"]: nf for nf in committed["nfs"]}
+    old_interfaces = {item["id"]: item for item in committed["interfaces"]}
+    nfs_out: dict[str, dict] = {}
+    for nf in load_yaml(CURATED / "nfs.yaml") or []:
+        entity = nf_entity(nf, ref_list)
+        entity["services"] = old_nfs.get(entity["id"], {}).get("services", [])
+        nfs_out[entity["id"]] = entity
+    for nid, nf in nfs_out.items():
+        for old in nf["replaces"]:
+            if old in nfs_out:
+                nfs_out[old]["replacedBy"].append(nid)
+    interfaces_out: dict[str, dict] = {}
+    for item in load_yaml(CURATED / "interfaces.yaml") or []:
+        entity = interface_entity(item, ref_list)
+        old = old_interfaces.get(entity["id"], {})
+        entity["services"] = old.get("services", [])
+        entity["gtpMessages"] = old.get("gtpMessages", [])
+        interfaces_out[entity["id"]] = entity
+        for endpoint in entity["endpoints"]:
+            if endpoint in nfs_out:
+                nfs_out[endpoint]["interfaces"].append(entity["id"])
+    protocols_out = assemble_protocols(load_yaml(CURATED / "protocols.yaml") or [], interfaces_out, ref_list,
+                                       protocol_headers(load_yaml(CURATED / "gtp.yaml") or {}, load_yaml(CURATED / "pfcp.yaml") or {}))
+    old_protocols = {p["id"]: p for p in committed["protocols"]}
+    for pid, proto in protocols_out.items():
+        proto["messages"] = [m for m in old_protocols.get(pid, {}).get("messages", []) if not m.startswith("pfcp.")]
+    pfcp_out = assemble_pfcp(model, load_yaml(CURATED / "pfcp.yaml") or {}, interfaces_out, protocols_out)
+    dataset = {
+        "apps": committed["apps"],
+        "commands": committed["commands"],
+        "avps": committed["avps"],
+        "interfaces": list(interfaces_out.values()),
+        "nfs": list(nfs_out.values()),
+        "services": committed["services"],
+        "protocols": list(protocols_out.values()),
+        "gtpMessages": committed["gtpMessages"],
+        "gtpIes": committed["gtpIes"],
+        "gtpCauses": committed["gtpCauses"],
+        "gtpExtensions": committed["gtpExtensions"],
+        **pfcp_out,
+    }
+    return model, dataset
 
 
 def write_json(name: str, value: object) -> None:
@@ -1181,7 +1327,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--offline", action="store_true", help="use only cached downloads")
     parser.add_argument("--skip-validate", action="store_true", help="do not run the plugin's dataset validator")
+    parser.add_argument("--only", choices=["pfcp"], help="rebuild only these entries on top of the committed data/*.json")
     args = parser.parse_args()
+
+    if args.only == "pfcp":
+        model, dataset = patch_pfcp(args.offline)
+        write_dataset(model, dataset, args.skip_validate)
+        return
 
     model = Model()
     print("IANA registries", file=sys.stderr)
@@ -1196,13 +1348,19 @@ def main() -> None:
     load_services(model, args.offline)
     print("3GPP GTP specs", file=sys.stderr)
     load_gtp(model, args.offline)
+    print("3GPP PFCP spec", file=sys.stderr)
+    load_pfcp(model, args.offline)
 
-    dataset = assemble(model)
+    write_dataset(model, assemble(model), args.skip_validate)
+
+
+def write_dataset(model: Model, dataset: dict[str, list[dict]], skip_validate: bool) -> None:
     counts = {k: len(v) for k, v in dataset.items()}
     counts["avpsDescribed"] = sum(1 for a in dataset["avps"] if a["description"])
     counts["avpsInScope"] = sum(1 for a in dataset["avps"] if a["inScope"])
     counts["commandsWithFormats"] = sum(1 for c in dataset["commands"] if c["formats"])
     counts["gtpMessagesWithIeTables"] = sum(1 for m in dataset["gtpMessages"] if m["ieTables"])
+    counts["pfcpMessagesWithIeTables"] = sum(1 for m in dataset["pfcpMessages"] if m["ieTables"])
     meta = {
         "release": RELEASE,
         "built": date.today().isoformat(),
@@ -1219,7 +1377,7 @@ def main() -> None:
     write_json("meta", meta)
     print(json.dumps(counts), file=sys.stderr)
 
-    if not args.skip_validate:
+    if not skip_validate:
         result = subprocess.run(["npx", "vitest", "run", "--config", "vitest.config.ts", "dataset.test.ts"], cwd=PLUGIN)
         if result.returncode != 0:
             raise SystemExit("dataset validation failed")
