@@ -9,7 +9,7 @@ import {
   useRpc,
   useSettings,
   type BbNavigate,
-  type PluginThreadPanelProps,
+  type ExperimentalThreadActionTabProps,
 } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { REFS_CHANNEL } from "./channel";
@@ -685,7 +685,7 @@ function QueueColumnRow({
   );
 }
 
-function ReviewQueueColumn({ threadId }: PluginThreadPanelProps) {
+function ReviewQueueColumn({ threadId }: ExperimentalThreadActionTabProps) {
   const { queue, starting, load, review } = useReviewQueue();
   const { isOpen, toggle } = useOpenSections();
 
@@ -811,7 +811,7 @@ function RelatedItemRow({
   );
 }
 
-function RelatedThreadsPanel({ threadId }: PluginThreadPanelProps) {
+function RelatedThreadsPanel({ threadId }: ExperimentalThreadActionTabProps) {
   const rpc = useRpc<typeof rpcContract>();
   const [related, setRelated] = useState<Load<Related>>({ status: "loading" });
   const load = useCallback(() => {
@@ -902,15 +902,19 @@ export default definePluginApp((app) => {
     path: "queue",
     component: ReviewQueuePanel,
   });
-  app.slots.threadPanelAction({
+  app.slots.experimental_tab({
     id: QUEUE_PANEL_ACTION_ID,
+    context: { kind: "thread" },
+    availability: "action",
     title: "Review queue",
     icon: "GitPullRequest",
     layout: "flush",
     component: ReviewQueueColumn,
   });
-  app.slots.threadPanelAction({
+  app.slots.experimental_tab({
     id: "related",
+    context: { kind: "thread" },
+    availability: "action",
     title: "Related threads",
     icon: "Link",
     component: RelatedThreadsPanel,

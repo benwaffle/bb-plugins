@@ -24,8 +24,8 @@
     "jira"
   ],
   "engines": {
-    "bb": ">=0.44",
-    "bbPluginSdk": ">=0.5.29"
+    "bb": ">=0.47",
+    "bbPluginSdk": ">=0.6.73"
   },
   "bb": {
     "name": "PR review",
