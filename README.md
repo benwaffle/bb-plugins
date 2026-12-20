@@ -20,7 +20,7 @@ not add commits that have to be carried through every upstream sync.
 | `you-should-know` | [plugins/you-should-know](plugins/you-should-know) | After a long agent turn, a short note above the composer when there is something you would likely miss. |
 | `live-feed` | [plugins/live-feed](plugins/live-feed) | Live updates from any script to a page shown inline in chat: append JSON lines, and the page receives them as they are written. |
 
-![live-feed: a test run's progress filling in on a page inline in bb chat as the runner appends JSON lines](plugins/live-feed/media/demo.gif)
+https://github.com/user-attachments/assets/1a4fdf5f-a094-4339-bda5-883a5ba6f86a
 
 `live-feed` in action: a test runner appends a JSON line per result, and a page shown inline in the chat fills in as each line is written.
 
