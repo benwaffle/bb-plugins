@@ -235,6 +235,17 @@ describe("bb live page", () => {
     expect((await cli("init", "build")).exitCode).toBe(1);
   }, 5000);
 
+  it("says so when the client is not a regular file", async () => {
+    const { cli } = await load();
+    await initRun(cli);
+    const clientFile = join(root, "live", "build.live.js");
+    await rm(clientFile);
+    await mkdir(clientFile);
+    const result = await cli("page", "build");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(/not a regular file/);
+  });
+
   it("needs a run with a client file", async () => {
     const { cli } = await load();
     expect((await cli("page", "missing")).exitCode).toBe(1);

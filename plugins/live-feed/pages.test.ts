@@ -75,6 +75,38 @@ describe("inlineClient on hostile pages", () => {
     expect(out).toContain("const s = '<script src=\"build.live.js\"></script>';");
   });
 
+  it("stops before building an oversized page", () => {
+    const html = '<script data-bb-live="build"></script>'.repeat(138_000);
+    const started = performance.now();
+    const result = inlineClient(html, "build", "x".repeat(2_000), 5 * 1024 * 1024);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(result).toEqual({ html, blocks: 0, tooLarge: true });
+  });
+
+  it("skips raw-text elements, quoted attributes, declarations and abrupt comments", () => {
+    const tag = '<script src="build.live.js"></script>';
+    for (const html of [
+      `<style>${tag}</style>`,
+      `<textarea>${tag}</textarea>`,
+      `<title>${tag}</title>`,
+      `<noscript>${tag}</noscript>`,
+      `<iframe>${tag}</iframe>`,
+      `<xmp>${tag}</xmp>`,
+      `<div title='${tag}'></div>`,
+      `<div data-x="a>${tag}"></div>`,
+      `<!-->${tag}`.replace(tag, `<!-- ${tag} --!>`),
+      `<plaintext>${tag}`,
+      `<!DOCTYPE html "${tag}">`,
+    ]) {
+      expect(inlineClient(html, "build", "x()").blocks, html).toBe(0);
+    }
+    // After an abrupt comment, and after a raw-text element closes, the scan resumes.
+    expect(inlineClient(`<!-->${tag}`, "build", "x()").blocks).toBe(1);
+    expect(inlineClient(`<!--->${tag}`, "build", "x()").blocks).toBe(1);
+    expect(inlineClient(`<style>a{}</style >${tag}`, "build", "x()").blocks).toBe(1);
+    expect(inlineClient(`<div title="a>b">${tag}</div>`, "build", "x()").blocks).toBe(1);
+  });
+
   it("leaves a src tag with a body alone", () => {
     expect(inlineClient('<script src="build.live.js">alert(1)</script>', "build", "x()").blocks).toBe(0);
   });
@@ -94,7 +126,8 @@ describe("inlineIntoPages", () => {
     await writeFile(join(directory, "locked.html"), '<script src="build.live.js"></script>');
     await chmod(join(directory, "locked.html"), 0o000);
     await writeFile(join(directory, "z.html"), '<script src="build.live.js"></script>', { mode: 0o644 });
-    expect(await readClient(join(directory, "build.live.js"))).toBeNull();
+    await expect(readClient(join(directory, "build.live.js"))).rejects.toThrow(/not a regular file/);
+    expect(await readClient(join(directory, "missing.live.js"))).toBeNull();
     expect(await inlineIntoPages(directory, "build", "x()")).toEqual(["z.html"]);
     expect((await lstat(join(directory, "z.html"))).mode & 0o777).toBe(0o600);
     await chmod(join(directory, "locked.html"), 0o600);
