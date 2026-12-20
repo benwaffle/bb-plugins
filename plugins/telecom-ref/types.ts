@@ -147,6 +147,81 @@ export interface ServiceOperation {
   semantics: string | null;
   /** Example consumers the stage-2 service table lists. */
   consumers: string[];
+  /** The HTTP requests the stage-3 clause maps the operation to; empty when stage 3 gives no mapping this build could confirm. */
+  http: OperationHttp[];
+  /** The stage-3 clause the mapping comes from. */
+  stage3: SpecRef | null;
+  /** Request steps in that clause the mapping did not resolve to a resource; the mapping may be incomplete when non-zero. */
+  missed: number;
+  /** Another service whose operation implements this one, when stage 3 says so ("svc/Nsmf_EventExposure"). */
+  via: string | null;
+}
+
+/** One HTTP request a stage-2 operation is carried by. */
+export interface OperationHttp {
+  /** The API's apiName ("nudm-sdm"), or its file name when it has none. */
+  api: string;
+  method: string;
+  /** Relative to the API's base URI ("/{supi}/am-data"), or the callback URI for a notification ("{$request.body#/callbackReference}"). */
+  path: string;
+  /** Sent by the producer to a URI the consumer gave (a notification or callback). */
+  callback: boolean;
+}
+
+/** An SBI service's HTTP API, from its OpenAPI file. */
+export interface ServiceApi {
+  /** apiName: "nudm-sdm". Null for an API whose servers URL gives none. */
+  name: string | null;
+  /** Major version in the URI: "v2". */
+  version: string | null;
+  /** The servers URL: "{apiRoot}/nudm-sdm/v2". */
+  baseUri: string;
+  /** info.title. */
+  title: string | null;
+  /** info.version: "2.3.7". */
+  apiVersion: string | null;
+  /** The OpenAPI file: "TS29503_Nudm_SDM.yaml". */
+  file: string;
+  /** The spec version in which the file last changed, from its externalDocs. */
+  fileVersion: string | null;
+  /** The stage-3 spec and clause that define the API. */
+  spec: SpecRef;
+  /** The annex that holds the OpenAPI file. */
+  annex: string | null;
+  operations: ApiOperation[];
+  /** Notifications the spec's notification tables list for the API. */
+  notifications: ApiNotification[];
+}
+
+export interface ApiOperation {
+  method: string;
+  /** Relative to the base URI: "/{supi}/am-data". */
+  path: string;
+  operationId: string | null;
+  summary: string | null;
+  /** 2xx status codes. */
+  success: string[];
+  /** Request body schema names; "multipart/related (X)" for multipart bodies. */
+  request: string[];
+  response: string[];
+  /** The custom operation name ("modify") when the path is a custom operation. */
+  custom: string | null;
+  callbacks: ApiCallback[];
+}
+
+export interface ApiCallback {
+  name: string;
+  method: string;
+  /** The callback URI expression: "{$request.body#/callbackReference}". */
+  uri: string;
+  request: string[];
+}
+
+export interface ApiNotification {
+  name: string;
+  method: string;
+  uri: string;
+  custom: string | null;
 }
 
 export interface ServiceEntity {
@@ -163,6 +238,12 @@ export interface ServiceEntity {
   spec: SpecRef[];
   /** SBI reference points between the producer and a consumer: N11 for Nsmf_PDUSession. */
   interfaces: string[];
+  /** The HTTP APIs that implement the service, from the stage-3 spec's OpenAPI files. */
+  apis: ServiceApi[];
+  /** Stage-2 operations with no HTTP mapping. */
+  unmapped: string[];
+  /** Why the service has no API, when it has none. */
+  apiNote: string | null;
 }
 
 export interface ProtocolEntity {
@@ -178,12 +259,20 @@ export interface ProtocolEntity {
   /** Protocols that run over it. */
   carries: string[];
   description: string | null;
+  /** Short explanations, each with the clauses it summarizes. */
+  notes: ProtocolNote[];
   spec: SpecRef[];
   interfaces: string[];
   /** Its messages ("gtp.msg/v2c/32", "pfcp.msg/50"), by type value; empty for protocols this release has no message tables for. */
   messages: string[];
   /** The header layout, for the protocols whose header this reference describes. */
   header: ProtocolHeader | null;
+}
+
+export interface ProtocolNote {
+  title: string;
+  text: string;
+  spec: SpecRef[];
 }
 
 export interface ProtocolHeader {

@@ -134,9 +134,82 @@
   over: []
   match: 'HTTP/2'
   description: >-
-    The 5GC control plane between network functions. Each NF exposes REST services described in OpenAPI,
-    and consumers call them over HTTP/2 with JSON bodies, discovering producers through the NRF and
-    optionally routing through an SCP. N32 between SEPPs carries the same messages between PLMNs.
+    The 5GC control plane between network functions. Each NF service is a REST API described in an
+    OpenAPI file: consumers send HTTP/2 requests with JSON bodies to resources under
+    {apiRoot}/<apiName>/<apiVersion>, find producers through the NRF, and may route through an SCP.
+    Each service entry lists its API's resources, methods, and which stage-2 operation each one carries.
+  # Each note summarizes the cited clauses; the build checks that every clause exists in the spec.
+  notes:
+    - title: Protocol stack
+      text: >-
+        HTTP/2 over TCP, with JSON as the serialization format and OpenAPI as the interface
+        definition language. Every NF supports TLS, and TLS is used inside a PLMN unless the network
+        is protected by other means.
+      spec: ["TS 29.500 §5.1", "TS 29.500 §5.2.1", "TS 29.500 §5.3", "TS 29.500 §5.4", "TS 29.500 §5.5"]
+    - title: URI structure
+      text: >-
+        A resource URI is {apiRoot}/<apiName>/<apiVersion>/<resource path>. apiRoot is the scheme,
+        authority, and an optional deployment prefix; apiName names the API (nsmf-pdusession); apiVersion
+        is the major version (v1). Callback URIs are absolute URIs the consumer supplies.
+      spec: ["TS 29.501 §4.4.1", "TS 29.501 §4.4.3"]
+    - title: Request/response
+      text: >-
+        Operations map to CRUD on resources: POST or PUT creates, GET reads, PUT or PATCH modifies,
+        DELETE removes. The service entry gives the method and path each stage-2 operation uses.
+      spec: ["TS 29.501 §4.6.1.1"]
+    - title: Custom operations
+      text: >-
+        An RPC-style action that CRUD does not fit is a custom operation: normally a POST to the resource
+        URI (or the API URI) with a verb appended, such as /sm-contexts/{smContextRef}/modify.
+      spec: ["TS 29.501 §4.4.2", "TS 29.501 §4.6.1.2", "TS 29.501 §5.2.3"]
+    - title: Subscribe/notify
+      text: >-
+        A consumer subscribes by POSTing a subscription resource that carries its callback URI, modifies
+        it with PUT or PATCH, and unsubscribes with DELETE. The producer then acts as HTTP client and sends
+        each notification as a POST to the callback URI. Some subscriptions are implicit: created as a side
+        effect of another operation, or registered as default subscriptions in the NRF.
+      spec: ["TS 29.501 §4.6.2.1", "TS 29.501 §4.6.2.2.1", "TS 29.501 §4.6.2.3"]
+    - title: NRF registration and discovery
+      text: >-
+        An NF registers its profile with a PUT to /nf-instances/{nfInstanceID} on Nnrf_NFManagement, and a
+        consumer finds producers with a GET on /nf-instances on Nnrf_NFDiscovery, passing the search
+        criteria as query parameters.
+      spec: ["TS 29.510 §5.2.2.2.2", "TS 29.510 §5.3.2.2.2"]
+    - title: Authorization and TLS
+      text: >-
+        NF service access is authorized either statically or with OAuth 2.0 using the client credentials
+        grant, with the NRF as authorization server: the consumer POSTs to {nrfApiRoot}/oauth2/token
+        (Nnrf_AccessToken) and sends the token as a Bearer token in the Authorization header. A producer
+        rejects a missing or invalid token with 401 and a token without the needed scope with 403.
+        Notifications carry no access token in this release. NFs authenticate each other with mutually
+        authenticated TLS.
+      spec: ["TS 29.500 §6.7.3", "TS 29.510 §5.4.2.2.1", "TS 33.501 §13.1.0", "TS 33.501 §13.4.1.0"]
+    - title: Direct and indirect communication
+      text: >-
+        A consumer either sends requests straight to the producer it selected, or sends them through an
+        SCP, which may also do discovery and selection for it (delegated discovery). Requests to an SCP
+        carry the target's apiRoot in 3gpp-Sbi-Target-apiRoot and discovery factors in
+        3gpp-Sbi-Discovery-* headers; 3gpp-Sbi-Routing-Binding and 3gpp-Sbi-Binding carry binding
+        information for routing and reselection.
+      spec: ["TS 29.500 §6.10.1", "TS 29.500 §6.10.2.5", "TS 29.500 §5.2.3.2.4", "TS 29.500 §5.2.3.2.5",
+             "TS 29.500 §5.2.3.2.6", "TS 29.500 §5.2.3.2.7"]
+    - title: Binary content (N1 and N2)
+      text: >-
+        Binary data sent with JSON, such as NAS (N1) messages and NGAP (N2) information, travels in a
+        multipart/related body: a JSON root part that refers to the binary parts by Content-ID.
+      spec: ["TS 29.500 §5.4", "TS 29.518 §6.1.2.4", "TS 29.502 §6.1.6.4"]
+    - title: Errors
+      text: >-
+        Errors use HTTP status codes and, when the code is not enough, a ProblemDetails body
+        (application/problem+json) with type, title, status, detail, instance, and the 3GPP "cause"
+        attribute.
+      spec: ["TS 29.501 §4.8.2", "TS 29.500 §5.2.4"]
+    - title: Roaming over N32
+      text: >-
+        Between PLMNs, NFs use their SEPP as an HTTP/2 proxy, and the SEPPs talk over N32: N32-c for the
+        handshake and parameter negotiation, N32-f for forwarding the protected messages (JWE application
+        layer security or TLS).
+      spec: ["TS 29.500 §6.7.1", "TS 29.573 §4.2.1", "TS 33.501 §13.2.1"]
   spec: ["TS 29.500", "TS 29.501", "TS 23.501 §4.2.6"]
 
 # --- RAN application protocols ---

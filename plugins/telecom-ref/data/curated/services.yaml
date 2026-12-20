@@ -44,7 +44,8 @@ stage3:
   - TS 29.673
   - TS 32.291
 
-# Stage-3 specs for services whose stage-3 headings do not name them.
+# Stage-3 specs for services whose stage-3 headings do not name them, or name them in a spec
+# that does not define them (TS 29.673 mentions Nucmf_Provisioning; TS 29.675 defines it).
 stage3Services:
   Npcf_AMPolicyControl: TS 29.507
   Npcf_SMPolicyControl: TS 29.512
@@ -83,7 +84,7 @@ stage3Services:
   Nsmf_TrafficCorrelation: TS 29.508
   Nchf_SpendingLimitControl: TS 29.594
   Nmfaf_ContextManagement: TS 29.576
-  Nucmf_Provisioning: TS 29.673
+  Nucmf_Provisioning: TS 29.675
 
 # The NF that produces each service prefix.
 producers:

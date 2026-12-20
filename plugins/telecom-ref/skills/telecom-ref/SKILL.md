@@ -1,6 +1,6 @@
 ---
 name: telecom-ref
-description: "Look up 3GPP Rel-18 Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, PFCP (Sxa/Sxb/Sxc/N4/N4mb) message types, IE tables, IE types, cause values, and the header, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services (producer, consumers, operations), and protocols with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
+description: "Look up 3GPP Rel-18 Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, PFCP (Sxa/Sxb/Sxc/N4/N4mb) message types, IE tables, IE types, cause values, and the header, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services as REST APIs (producer, consumers, operations, base URI, HTTP method and path of every resource, operationIds, bodies, callbacks, and which method and path each stage-2 operation uses), and protocols with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
 ---
 
 # Telecom reference
@@ -12,7 +12,8 @@ header of TS 29.274 (GTPv2-C, with the Sv messages of TS 29.280), TS 29.060
 (GTPv1-C), and TS 29.281 (GTPv1-U), every PFCP message, IE type, and
 cause value of TS 29.244, plus EPC, CUPS, IMS, 5GC, and legacy
 interfaces and network functions, the 5GC SBI services of TS 23.502 and related specs (producer,
-consumers, operations, stage-2 and stage-3 clauses), and the protocols the
+consumers, operations, stage-2 and stage-3 clauses, and the HTTP API from the stage-3 OpenAPI file),
+and the protocols the
 interfaces carry. Entries cross-link: AVP → commands that carry it →
 application → interface → network functions, and protocol → interfaces,
 service → producer, consumers, and the reference points it realizes.
@@ -22,19 +23,21 @@ type, M/V/P flag rules, the AVPs of a message, a GTP message type, IE type,
 cause value, or extension header value, the IEs of a GTP message with their
 presence (M, C, CO, O) and instance, a PFCP message type, IE type, or cause
 value, the IEs of a PFCP message with their presence and the reference points
-they apply on, a GTP or PFCP header field, or which interface or
+they apply on, a GTP or PFCP header field, an SBI API's base URI, the HTTP
+method and path of an SBI operation, an operationId, or which interface or
 node uses something. Do not recall these from memory; codes, flag rules, and
 IE instances are easy to get wrong. Cite the spec clause the result gives.
 
 ## Agent tool
 
-`telecom_ref_lookup({ query, kind?, interface?, limit? })`
+`telecom_ref_lookup({ query, kind?, interface?, protocol?, limit?, detail? })`
 
 - `query`: an abbreviation (`ULR`, `F-TEID`), a name (`Subscription-Data`,
   `Create Session Request`, `PDU Session Container`, `Session Establishment
   Request`, `Create PDR`), a code (`316`,
   `AVP 1400`, `0x85`), an interface (`S6a`), a network function (`HSS`), an
-  SBI service (`Nnrf_NFDiscovery`), a protocol (`PFCP`, `GTPv2-C`), or an
+  SBI service (`Nnrf_NFDiscovery`) or its apiName (`nnrf-disc`), an SBI
+  operation (see [SBI](#sbi)), a protocol (`PFCP`, `GTPv2-C`, `SBI`), or an
   entity id (`diam.avp/10415/1400`, `gtp.msg/v2c/32`, `pfcp.msg/50`). A protocol name also
   matches the interfaces that carry it. A query may start with a GTP version
   (`gtpv2`, `gtpv2c`, `gtpv1c`, `gtpu`, `gtpv1u`) and then a kind word
@@ -50,6 +53,9 @@ IE instances are easy to get wrong. Cite the spec clause the result gives.
   `GTP-U` (or `GTPv1-U`), `v2c`, `PFCP`, or `proto/GTPv2-C`. It keeps the
   protocol, its GTP or PFCP entries, and the interfaces that carry it.
 - `limit`: 1 to 20 matches, 5 by default.
+- `detail`: for SBI services and operations, print every HTTP operation with
+  its operationId, request and response bodies, and success codes, and each
+  stage-2 operation with its mapping and stage-3 clause. Off by default.
 
 When the query names one entry exactly, the result starts with its full
 entry (children, parents, carrying commands, applications, interfaces, for
@@ -61,8 +67,8 @@ set, a single exact match within the filters gets its full entry too, so
 ## CLI
 
 ```
-bb telecom-ref search <query> [--kind cmd|avp|app|if|nf|svc|proto|gtpmsg|gtpie|gtpcause|gtpext|pfcpmsg|pfcpie|pfcpcause] [--interface <name>] [--protocol <name>] [--limit 1-20] [--json]
-bb telecom-ref show <id | exact key> [--json]
+bb telecom-ref search <query> [--kind cmd|avp|app|if|nf|svc|proto|gtpmsg|gtpie|gtpcause|gtpext|pfcpmsg|pfcpie|pfcpcause] [--interface <name>] [--protocol <name>] [--limit 1-20] [--detail] [--json]
+bb telecom-ref show <id | exact key> [--detail] [--json]
 bb telecom-ref diagram list [--json]
 bb telecom-ref diagram show <diagram id> [--json]
 ```
@@ -71,6 +77,45 @@ bb telecom-ref diagram show <diagram id> [--json]
   summary, spec reference, and id. It exits 1 when nothing matches.
 - `show` prints one entry with its cross-links. It fails with a hint when the
   key matches more than one entry; run `search` and pass the id.
+- `--detail` prints SBI APIs in full, as the tool's `detail` does. `search`
+  prints matching SBI operations first; with `--json` it prints
+  `{ operations, entities }` when the query names SBI operations.
+
+## SBI
+
+Each SBI service entry carries the HTTP API its stage-3 spec defines, read
+from the OpenAPI file in that spec's 3GPP archive zip at the cited version
+(the API section names the file, its API version, the spec clause, and the
+annex).
+
+- Compact output (the default) prints, per API, the base URI
+  (`{apiRoot}/nudm-sdm/v2`, TS 29.501 §4.4.1) and a table of every method
+  and path relative to it, the stage-2 operation each carries, and its
+  summary; custom operations are marked `(custom)`. Then the callbacks the
+  producer sends to URIs the consumer gave, and the stage-2 operations with
+  no confirmed mapping. APIs over 40 operations print the first 40; look up
+  a path to narrow them.
+- Lookups work both ways. By service or apiName (`Nudm_SDM`, `nudm-sdm`);
+  by stage-2 operation (`Nudm_SDM_Get`, `Nsmf_PDUSession_CreateSMContext`),
+  which prints the methods and paths it maps to; by operationId
+  (`GetNSSAI`); or by path, optionally with a method and an API name
+  (`/sm-contexts`, `POST /sm-contexts`, `nnrf-disc /nf-instances`,
+  `{apiRoot}/nudm-sdm/v2/{supi}/nssai`). Path variables match whatever they
+  are called. Up to four matching operations print in full: URI,
+  operationId, request and response bodies, success codes, callbacks, and the
+  stage-2 operation.
+- A stage-2 operation is mapped only where its stage-3 clause names the
+  resource, custom operation, URI, or callback. An unmapped operation is
+  listed as such; do not infer its method and path from the API table. Most
+  NEF northbound services (TS 29.522) are unmapped because that spec
+  describes them by procedure.
+- `show proto/SBI` explains the conventions: HTTP/2 and JSON, the URI
+  structure, request/response and custom operations, subscribe/notify with
+  callbacks, NRF registration and discovery, OAuth 2.0 tokens and TLS,
+  direct and SCP routing with the 3gpp-Sbi headers, multipart bodies for N1
+  and N2 data, ProblemDetails errors, and N32 between SEPPs, each with its
+  clause.
+
 
 ## GTP
 
