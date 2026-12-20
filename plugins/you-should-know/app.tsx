@@ -89,12 +89,16 @@ export function NoteCard() {
   }, [dismissedLine]);
 
   const note = state?.threadId === threadId ? (state?.note ?? null) : null;
-  // A new note collapses the explainer of the previous one.
+  // A new note collapses the explainer of the previous one. This resets during
+  // render rather than in an effect: an effect runs after the note is on
+  // screen, so a click that lands before it runs would be undone by it.
   const noteId = note?.id ?? null;
-  useEffect(() => {
+  const [shownNoteId, setShownNoteId] = useState(noteId);
+  if (shownNoteId !== noteId) {
+    setShownNoteId(noteId);
     setExpanded(false);
     setError(null);
-  }, [noteId]);
+  }
 
   const act = useCallback(
     async (action: NoteAction) => {
