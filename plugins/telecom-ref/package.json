@@ -82,8 +82,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.68",
-    "@radix-ui/react-hover-card": "^1.1.19",
+    "@get-bb/plugin-sdk": "0.6.255",
+    "@radix-ui/react-hover-card": "^1.2.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.0.0",
