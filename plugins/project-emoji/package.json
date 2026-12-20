@@ -82,7 +82,7 @@
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
     "bb-app": "0.46.2-nightly.39799382507.1",
     "class-variance-authority": "^0.7.1",
@@ -91,7 +91,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "^1.7.4",
-    "tailwind-merge": "^3.4.0",
+    "tailwind-merge": "^3.7.3",
     "typescript": "^5.7.0",
     "vaul": "^1.1.2",
     "vitest": "^4.1.12"
