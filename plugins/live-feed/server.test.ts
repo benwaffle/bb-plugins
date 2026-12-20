@@ -1,5 +1,7 @@
 import { appendFile, lstat, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
+import { promisify } from "node:util";
 import { join } from "node:path";
 import type { ExperimentalHostWatchListener } from "@get-bb/plugin-sdk/host";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
@@ -222,6 +224,16 @@ describe("bb live page", () => {
     expect(html).toContain('{"id":1,"data":{"n":1}}');
     expect(html.match(/data-bb-live/g)).toHaveLength(1);
   });
+
+  it("fails fast when the feed is a named pipe", async () => {
+    const { cli } = await load();
+    await initRun(cli);
+    const feed = join(root, "live", "build.jsonl");
+    await rm(feed);
+    await promisify(execFile)("mkfifo", [feed]);
+    expect((await cli("send", "build", '{"n":1}')).exitCode).toBe(1);
+    expect((await cli("init", "build")).exitCode).toBe(1);
+  }, 5000);
 
   it("needs a run with a client file", async () => {
     const { cli } = await load();
