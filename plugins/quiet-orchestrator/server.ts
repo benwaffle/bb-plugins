@@ -1,0 +1,307 @@
+import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { randomUUID } from "node:crypto";
+import { LIMITS, QUIET_KEY, REALTIME_CHANNEL, TOOL_NAME, answerText } from "./channel.js";
+import { rpcContract, toolParameters, type Feed, type UserMessage } from "./contract.js";
+import { createPromptReader, mergeFeed, type ConversationMessage } from "./feed.js";
+import { quietInstructions } from "./instructions.js";
+import { deliveredText, parseToolInput } from "./messages.js";
+import { createStore } from "./store.js";
+
+const CLI_NAME = "quiet-orchestrator";
+const SKILL_NAME = "quiet-orchestrator";
+
+type ThreadMessage = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["message"]>>["message"];
+
+function conversationMessage(message: ThreadMessage): ConversationMessage | null {
+  if (message.kind !== "conversation") return null;
+  const attachments = message.attachments;
+  const count = attachments === null ? 0 : attachments.localFiles + attachments.localImages + attachments.webImages;
+  if (message.role === "assistant") {
+    return { id: message.id, role: "assistant", createdAt: message.createdAt, text: message.text, initiator: null, senderThreadId: null, attachments: count };
+  }
+  return {
+    id: message.id,
+    role: "user",
+    createdAt: message.createdAt,
+    text: message.text,
+    initiator: message.initiator,
+    senderThreadId: message.senderThreadId,
+    attachments: count,
+  };
+}
+
+export default function plugin(bb: BbPluginApi): void {
+  const store = createStore(bb.storage.kv);
+  /** Project instructions by project id, read once at load and kept current; `configure` is synchronous. */
+  const projectInstructions = new Map<string, string>();
+  const loaded = store
+    .projectInstructions()
+    .then((stored) => {
+      for (const [projectId, text] of stored) projectInstructions.set(projectId, text);
+    })
+    .catch((error: unknown) => bb.log.warn(`could not read project instructions: ${String(error)}`));
+
+  const reader = createPromptReader({
+    async userOutline(threadId) {
+      const outline = await bb.sdk.threads.conversationOutline({ threadId, role: "user" });
+      return outline.items.map((item) => ({ id: item.id, messageSeq: item.messageSeq }));
+    },
+    async message(threadId, seq) {
+      const read = await bb.sdk.threads.message({ threadId, seq });
+      return conversationMessage(read.message);
+    },
+  });
+
+  const changed = (threadId: string) => bb.realtime.publish(REALTIME_CHANNEL, { threadId });
+
+  async function isQuiet(threadId: string): Promise<boolean> {
+    const metadata = await bb.sdk.threads.getPluginMetadata({ threadId, pluginId: bb.pluginId });
+    return metadata[QUIET_KEY] === true;
+  }
+
+  async function setQuiet(threadId: string, quiet: boolean): Promise<void> {
+    await bb.sdk.threads.updatePluginMetadata(
+      quiet
+        ? { threadId, pluginId: bb.pluginId, set: { [QUIET_KEY]: true } }
+        : { threadId, pluginId: bb.pluginId, remove: [QUIET_KEY] },
+    );
+    changed(threadId);
+  }
+
+  async function feed(threadId: string): Promise<Feed> {
+    const quiet = await isQuiet(threadId);
+    if (!quiet) return { threadId, quiet, entries: [], truncated: false };
+    const [{ prompts, truncated: promptsTruncated }, messages] = await Promise.all([reader.prompts(threadId), store.messages(threadId)]);
+    const { entries, truncated } = mergeFeed(prompts, messages);
+    return { threadId, quiet, entries, truncated: truncated || promptsTruncated };
+  }
+
+  async function answer(threadId: string, messageId: string, option: string): Promise<UserMessage> {
+    const message = (await store.messages(threadId)).find((entry) => entry.id === messageId);
+    if (message === undefined || message.kind !== "decision") throw new Error(`No decision ${messageId} in ${threadId}`);
+    if (!message.options.includes(option)) throw new Error(`"${option}" is not one of the options`);
+    if (message.answer !== null) {
+      if (message.answer === option) return message;
+      throw new Error(`Already answered: ${message.answer}`);
+    }
+    await bb.sdk.threads.send({ threadId, mode: "auto", input: [{ type: "text", text: answerText(message.text, option), mentions: [] }] });
+    const answered = { ...message, answer: option };
+    await store.update(answered);
+    changed(threadId);
+    return answered;
+  }
+
+  bb.agents.registerTool({
+    name: TOOL_NAME,
+    description:
+      "Show a message to the user in this quiet thread. Your replies, tool calls, and messages from other threads are hidden from the user; only what you send with this tool is shown. Supports markdown, a decision question with options, a status card, and a small HTML block.",
+    presentation: { label: { pending: "Sending a message to you", completed: "Sent a message to you" } },
+    experimental_alwaysListed: true,
+    parameters: toolParameters,
+    async execute(input, ctx) {
+      if (!(await isQuiet(ctx.threadId))) {
+        return {
+          content: [{ type: "text", text: "Quiet mode is off for this thread, so the user reads your replies directly. Reply normally; nothing was sent." }],
+          isError: true,
+        };
+      }
+      const parsed = parseToolInput(input, { id: `qm_${randomUUID().replaceAll("-", "").slice(0, 12)}`, threadId: ctx.threadId, createdAt: Date.now() });
+      if (!parsed.ok) return { content: [{ type: "text", text: parsed.error }], isError: true };
+      await store.add(parsed.message);
+      changed(ctx.threadId);
+      return deliveredText(parsed.message);
+    },
+  });
+
+  // Every thread gets the skill, so any agent can start or switch a quiet thread;
+  // only quiet threads get the tool and the instructions.
+  bb.agents.configure((context) =>
+    context.pluginMetadata[QUIET_KEY] === true
+      ? { tools: [TOOL_NAME], skills: [SKILL_NAME], instructions: quietInstructions(projectInstructions.get(context.project.id) ?? null) }
+      : { tools: [], skills: [SKILL_NAME] },
+  );
+
+  bb.rpc.register(rpcContract, {
+    feed: ({ threadId }) => feed(threadId),
+    async quietThreads({ threadIds }) {
+      if (threadIds.length === 0) return { quiet: [] };
+      const listed = await bb.sdk.threads.experimental_listPluginMetadata({ pluginId: bb.pluginId, threadIds });
+      return { quiet: listed.threads.filter((entry) => entry.metadata[QUIET_KEY] === true).map((entry) => entry.threadId) };
+    },
+    async setQuiet({ threadId, quiet }) {
+      await setQuiet(threadId, quiet);
+      return { threadId, quiet };
+    },
+    answer: ({ threadId, messageId, option }) => answer(threadId, messageId, option),
+  });
+
+  bb.events.on("thread.deleted", async ({ thread }) => {
+    reader.forget(thread.id);
+    await store.deleteThread(thread.id);
+  });
+
+  const json = { json: { type: "boolean", description: "Print JSON" } } as const;
+  const threadPositional = [{ name: "thread", description: "Thread id; defaults to the thread running the command" }] as const;
+
+  function threadOf(given: string | undefined, current: string | undefined): string {
+    const threadId = given ?? current;
+    if (threadId === undefined) {
+      throw new PluginCliError("Give a thread id", { code: "missing_thread", hint: `bb ${CLI_NAME} on <threadId>` });
+    }
+    return threadId;
+  }
+
+  async function projectOf(given: string | undefined, current: string | undefined, threadId: string | undefined): Promise<string> {
+    if (given !== undefined) return given;
+    if (current !== undefined) return current;
+    if (threadId !== undefined) return (await bb.sdk.threads.get({ threadId })).projectId;
+    throw new PluginCliError("Give a project id", { code: "missing_project", hint: `bb ${CLI_NAME} instructions show --project <projectId>` });
+  }
+
+  const modeNote =
+    "The agent gets send_user_message and the quiet-mode instructions when its session next starts; a session already running keeps what it started with, so use `bb quiet-orchestrator new` to start a thread quiet from its first turn.";
+
+  bb.cli.register(
+    defineCli({
+      name: CLI_NAME,
+      summary: "Quiet threads: hide the agent's work and show only your messages and the messages it sends you",
+      commands: {
+        on: cliCommand({
+          summary: "Turn quiet mode on for a thread",
+          positionals: threadPositional,
+          options: json,
+          async run(input, ctx) {
+            const threadId = threadOf(input.positionals.thread, ctx.threadId);
+            await setQuiet(threadId, true);
+            return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify({ threadId, quiet: true })}\n` : `Quiet mode is on for ${threadId}. ${modeNote}\n` };
+          },
+        }),
+        new: cliCommand({
+          summary: "Start a thread with quiet mode on from its first turn, in the same environment and provider as another thread",
+          description:
+            "Quiet mode reaches an agent when its session starts, so a thread created here has send_user_message from the first message. The new thread reuses the --like thread's environment and provider; it defaults to the thread running the command.",
+          positionals: [{ name: "prompt", description: "The first message", required: true, variadic: true }],
+          options: {
+            ...json,
+            like: { type: "string", description: "Thread whose environment and provider the new thread uses; defaults to the current thread" },
+            title: { type: "string", description: "Thread title" },
+            model: { type: "string", description: "Model id; defaults to the provider's default" },
+            parent: { type: "boolean", description: "Make the --like thread its parent" },
+          },
+          async run(input, ctx) {
+            const like = await bb.sdk.threads.get({ threadId: threadOf(input.options.like, ctx.threadId) });
+            if (like.environmentId === null) {
+              throw new PluginCliError(`${like.id} has no environment to reuse`, { code: "no_environment", hint: "Pass --like with a thread that runs in a workspace" });
+            }
+            const prompt = [input.positionals.prompt].flat().join(" ").trim();
+            const thread = await bb.sdk.threads.spawn({
+              projectId: like.projectId,
+              environment: { type: "reuse", environmentId: like.environmentId },
+              providerId: like.providerId,
+              prompt,
+              pluginMetadata: { [QUIET_KEY]: true },
+              ...(input.options.title === undefined ? {} : { title: input.options.title }),
+              ...(input.options.model === undefined ? {} : { model: input.options.model }),
+              ...(input.options.parent === true ? { parentThreadId: like.id } : {}),
+            });
+            return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify({ threadId: thread.id, quiet: true })}\n` : `Started quiet thread ${thread.id}\n` };
+          },
+        }),
+        off: cliCommand({
+          summary: "Turn quiet mode off for a thread; its agent output shows again",
+          positionals: threadPositional,
+          options: json,
+          async run(input, ctx) {
+            const threadId = threadOf(input.positionals.thread, ctx.threadId);
+            await setQuiet(threadId, false);
+            return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify({ threadId, quiet: false })}\n` : `Quiet mode is off for ${threadId}.\n` };
+          },
+        }),
+        status: cliCommand({
+          summary: "Whether a thread is quiet, and how many messages its agent has sent you",
+          positionals: threadPositional,
+          options: json,
+          async run(input, ctx) {
+            const threadId = threadOf(input.positionals.thread, ctx.threadId);
+            const quiet = await isQuiet(threadId);
+            const messages = await store.messages(threadId);
+            const open = messages.filter((message) => message.kind === "decision" && message.answer === null).length;
+            if (input.options.json) return { exitCode: 0, stdout: `${JSON.stringify({ threadId, quiet, messages: messages.length, openDecisions: open })}\n` };
+            return { exitCode: 0, stdout: `${threadId}: quiet mode ${quiet ? "on" : "off"}, ${messages.length} message(s) sent to you, ${open} open decision(s)\n` };
+          },
+        }),
+        messages: cliCommand({
+          summary: "List the messages a thread's agent sent you, oldest first",
+          positionals: threadPositional,
+          options: { ...json, limit: { type: "integer", min: 1, max: 300, description: "Newest messages to print (default 20)" } },
+          async run(input, ctx) {
+            const threadId = threadOf(input.positionals.thread, ctx.threadId);
+            const messages = (await store.messages(threadId)).slice(-(input.options.limit ?? 20));
+            if (input.options.json) return { exitCode: 0, stdout: `${JSON.stringify(messages)}\n` };
+            if (messages.length === 0) return { exitCode: 0, stdout: "No messages\n" };
+            const lines = messages.map((message) => {
+              const when = new Date(message.createdAt).toISOString();
+              const head = message.kind === "status" ? `${message.title} [${message.tone}] ` : message.kind === "html" && message.title ? `${message.title} ` : "";
+              const tail = message.kind === "decision" ? ` (options: ${message.options.join(" | ")}; answer: ${message.answer ?? "none yet"})` : "";
+              const text = message.text.length > 300 ? `${message.text.slice(0, 299)}…` : message.text;
+              return `${message.id} ${when} ${message.kind}: ${head}${text.replace(/\s+/gu, " ")}${tail}`;
+            });
+            return { exitCode: 0, stdout: `${lines.join("\n")}\n` };
+          },
+        }),
+        answer: cliCommand({
+          summary: "Answer a decision message, as clicking its option would",
+          positionals: [
+            { name: "message", description: "The decision's message id (qm_...)", required: true },
+            { name: "option", description: "The option's exact text", required: true },
+          ],
+          options: { ...json, thread: { type: "string", description: "Thread id; defaults to the thread running the command" } },
+          async run(input, ctx) {
+            const threadId = threadOf(input.options.thread, ctx.threadId);
+            const answered = await answer(threadId, input.positionals.message, input.positionals.option);
+            return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify(answered)}\n` : `Answered ${answered.id}: ${input.positionals.option}\n` };
+          },
+        }),
+        "instructions show": cliCommand({
+          summary: "Print a project's standing instructions for its quiet threads",
+          options: { ...json, project: { type: "string", description: "Project id; defaults to the current project" } },
+          async run(input, ctx) {
+            await loaded;
+            const projectId = await projectOf(input.options.project, ctx.projectId, ctx.threadId);
+            const text = projectInstructions.get(projectId) ?? null;
+            if (input.options.json) return { exitCode: 0, stdout: `${JSON.stringify({ projectId, instructions: text })}\n` };
+            return { exitCode: 0, stdout: text === null ? `No instructions for ${projectId}\n` : `${text}\n` };
+          },
+        }),
+        "instructions set": cliCommand({
+          summary: "Set a project's standing instructions for its quiet threads",
+          positionals: [{ name: "text", description: "The instructions; quote them, or pass \"$(cat file.md)\"", required: true, variadic: true }],
+          options: { ...json, project: { type: "string", description: "Project id; defaults to the current project" } },
+          async run(input, ctx) {
+            await loaded;
+            const projectId = await projectOf(input.options.project, ctx.projectId, ctx.threadId);
+            const text = [input.positionals.text].flat().join(" ").trim();
+            if (text.length === 0) throw new PluginCliError("Instructions are empty", { code: "empty", hint: `bb ${CLI_NAME} instructions clear` });
+            if (text.length > LIMITS.projectInstructions) {
+              throw new PluginCliError(`Instructions are ${text.length} characters; the limit is ${LIMITS.projectInstructions}`, { code: "too_long" });
+            }
+            await store.setProjectInstructions(projectId, text);
+            projectInstructions.set(projectId, text);
+            return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify({ projectId, instructions: text })}\n` : `Set instructions for quiet threads in ${projectId}. ${modeNote}\n` };
+          },
+        }),
+        "instructions clear": cliCommand({
+          summary: "Remove a project's standing instructions for its quiet threads",
+          options: { ...json, project: { type: "string", description: "Project id; defaults to the current project" } },
+          async run(input, ctx) {
+            await loaded;
+            const projectId = await projectOf(input.options.project, ctx.projectId, ctx.threadId);
+            await store.setProjectInstructions(projectId, null);
+            projectInstructions.delete(projectId);
+            return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify({ projectId, instructions: null })}\n` : `Cleared instructions for ${projectId}\n` };
+          },
+        }),
+      },
+    }),
+  );
+}

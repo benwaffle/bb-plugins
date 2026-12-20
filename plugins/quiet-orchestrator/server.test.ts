@@ -1,0 +1,228 @@
+import { createFakePluginHost, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { describe, expect, it } from "vitest";
+import { TOOL_NAME } from "./channel.js";
+import type { Feed, UserMessage } from "./contract.js";
+import plugin from "./server.js";
+
+const THREAD = "thr_orch";
+const PROJECT = "proj_shop";
+
+interface StoredPrompt {
+  id: string;
+  seq: number;
+  createdAt: number;
+  text: string;
+  initiator: "user" | "agent" | "system";
+  senderThreadId: string | null;
+}
+
+function setup(options: { quiet?: boolean } = {}) {
+  const metadata = new Map<string, Record<string, unknown>>([[THREAD, options.quiet === false ? {} : { quiet: true }]]);
+  const prompts: StoredPrompt[] = [
+    { id: "msg_1", seq: 3, createdAt: 1_000, text: "Ship the release", initiator: "user", senderThreadId: null },
+    { id: "msg_2", seq: 9, createdAt: 3_000, text: "Worker report: tests green", initiator: "agent", senderThreadId: "thr_worker" },
+  ];
+  const sent: { threadId: string; text: string }[] = [];
+  const spawned: unknown[] = [];
+  const messageReads: number[] = [];
+  const fake = createFakePluginHost({
+    pluginId: "quiet-orchestrator",
+    agentSkillIds: ["quiet-orchestrator"],
+    sdk: {
+      threads: {
+        getPluginMetadata: async ({ threadId }: { threadId: string }) => (metadata.get(threadId) ?? {}) as never,
+        updatePluginMetadata: async ({ threadId, set, remove }: { threadId: string; set?: Record<string, unknown>; remove?: string[] }) => {
+          const next = { ...(metadata.get(threadId) ?? {}), ...set };
+          for (const key of remove ?? []) delete next[key];
+          metadata.set(threadId, next);
+          return next as never;
+        },
+        experimental_listPluginMetadata: async ({ threadIds }: { threadIds: readonly string[] }) =>
+          ({ threads: threadIds.map((threadId) => ({ threadId, metadata: metadata.get(threadId) ?? {} })) }) as never,
+        conversationOutline: async () =>
+          ({ items: prompts.map((prompt) => ({ id: prompt.id, messageSeq: prompt.seq, role: "user", preview: prompt.text, attachmentSummary: null })), maxSeq: 10 }) as never,
+        message: async ({ seq }: { seq: number }) => {
+          messageReads.push(seq);
+          const prompt = prompts.find((entry) => entry.seq === seq);
+          if (prompt === undefined) throw new Error(`no message ${seq}`);
+          return {
+            message: { kind: "conversation", role: "user", id: prompt.id, createdAt: prompt.createdAt, text: prompt.text, initiator: prompt.initiator, senderThreadId: prompt.senderThreadId, attachments: null },
+            before: [],
+            after: [],
+          } as never;
+        },
+        send: async ({ threadId, input }: { threadId: string; input: readonly { type: string; text?: string }[] }) => {
+          sent.push({ threadId, text: input[0]?.text ?? "" });
+          return {} as never;
+        },
+        get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: PROJECT, providerId: "claude-code", environmentId: "env_1" }) as never,
+        spawn: async (args: unknown) => {
+          spawned.push(args);
+          return makeThreadResponse({ id: "thr_new", projectId: PROJECT }) as never;
+        },
+      },
+    },
+  });
+  plugin(fake.bb);
+  const { harness } = fake;
+  const send = (input: Record<string, unknown>) => harness.callAgentTool(TOOL_NAME, input, { threadId: THREAD, projectId: PROJECT });
+  const configure = (pluginMetadata: Record<string, never> | { quiet: true }) =>
+    harness.resolveAgentConfiguration(makePluginAgentConfigurationContext({ pluginMetadata, thread: { id: THREAD }, project: { id: PROJECT } }));
+  return {
+    harness,
+    metadata,
+    prompts,
+    sent,
+    spawned,
+    messageReads,
+    send,
+    configure,
+    feed: () => harness.callRpc("feed", { threadId: THREAD }) as Promise<Feed>,
+    cli: (...argv: string[]) => harness.runCli(argv, { threadId: THREAD, projectId: PROJECT }),
+  };
+}
+
+function textOf(result: unknown): string {
+  if (typeof result === "string") return result;
+  const content = (result as { content: { text?: string }[] }).content;
+  return content.map((part) => part.text ?? "").join("");
+}
+
+describe("agent configuration", () => {
+  it("gives only quiet threads the tool and the quiet-mode instructions", async () => {
+    const t = setup();
+    const quiet = await t.configure({ quiet: true });
+    expect(quiet.tools.map((tool) => tool.name)).toEqual([TOOL_NAME]);
+    expect(quiet.instructions).toContain("This thread is in quiet mode");
+    const loud = await t.configure({});
+    expect(loud.tools).toEqual([]);
+    expect(loud.instructions).toBeNull();
+    expect(quiet.skills).toEqual(["quiet-orchestrator"]);
+    expect(loud.skills).toEqual(["quiet-orchestrator"]);
+  });
+
+  it("adds the project's standing instructions to its quiet threads", async () => {
+    const t = setup();
+    expect((await t.cli("instructions", "set", "Delegate", "everything", "to", "workers.")).exitCode).toBe(0);
+    expect((await t.configure({ quiet: true })).instructions).toContain("Delegate everything to workers.");
+    expect((await t.cli("instructions", "show")).stdout).toBe("Delegate everything to workers.\n");
+    await t.cli("instructions", "clear");
+    expect((await t.configure({ quiet: true })).instructions).not.toContain("Project instructions");
+  });
+
+  it("refuses instructions over the limit", async () => {
+    const t = setup();
+    const result = await t.cli("instructions", "set", "x".repeat(9_000));
+    expect(result.exitCode).not.toBe(0);
+  });
+});
+
+describe(TOOL_NAME, () => {
+  it("stores the message, signals the app, and shows it in the feed with the user's own prompts only", async () => {
+    const t = setup();
+    expect(textOf(await t.send({ text: "Release is out." }))).toMatch(/^Shown to the user as a message \(qm_[0-9a-f]{12}\)\.$/u);
+    expect(t.harness.realtimeSignals).toContainEqual({ channel: "changed", payload: { threadId: THREAD } });
+    const feed = await t.feed();
+    expect(feed.quiet).toBe(true);
+    expect(feed.entries.map((entry) => (entry.type === "user" ? `user:${entry.prompt.text}` : `sent:${entry.message.text}`))).toEqual([
+      "user:Ship the release",
+      "sent:Release is out.",
+    ]);
+  });
+
+  it("reads each prompt once across feed refreshes", async () => {
+    const t = setup();
+    await t.feed();
+    await t.feed();
+    expect(t.messageReads).toEqual([3, 9]);
+  });
+
+  it("returns the validation error so the agent can retry", async () => {
+    const t = setup();
+    const result = await t.send({ kind: "decision", text: "Ship?", options: ["Yes"] });
+    expect(result).toMatchObject({ isError: true });
+    expect(textOf(result)).toContain("2-6 options");
+    expect((await t.feed()).entries.filter((entry) => entry.type === "message")).toEqual([]);
+  });
+
+  it("tells the agent to reply normally once quiet mode is off", async () => {
+    const t = setup({ quiet: false });
+    const result = await t.send({ text: "hi" });
+    expect(result).toMatchObject({ isError: true });
+    expect(textOf(result)).toContain("Quiet mode is off");
+    expect(await t.feed()).toEqual({ threadId: THREAD, quiet: false, entries: [], truncated: false });
+  });
+});
+
+describe("decisions", () => {
+  async function decision(t: ReturnType<typeof setup>): Promise<UserMessage> {
+    await t.send({ kind: "decision", text: "Which branch?\nPick one.", options: ["main", "release"] });
+    const entry = (await t.feed()).entries.find((item) => item.type === "message");
+    if (entry?.type !== "message") throw new Error("no decision");
+    return entry.message;
+  }
+
+  it("sends the pick to the agent as the user and locks the card", async () => {
+    const t = setup();
+    const message = await decision(t);
+    const answered = await t.harness.callRpc("answer", { threadId: THREAD, messageId: message.id, option: "release" });
+    expect(answered).toMatchObject({ kind: "decision", answer: "release" });
+    expect(t.sent).toEqual([{ threadId: THREAD, text: 'Answer to "Which branch?": release' }]);
+    // Clicking the same option again is a no-op; another option is refused.
+    await t.harness.callRpc("answer", { threadId: THREAD, messageId: message.id, option: "release" });
+    await expect(t.harness.callRpc("answer", { threadId: THREAD, messageId: message.id, option: "main" })).rejects.toThrow(/Already answered/u);
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it("refuses an option that was not offered", async () => {
+    const t = setup();
+    const message = await decision(t);
+    await expect(t.harness.callRpc("answer", { threadId: THREAD, messageId: message.id, option: "dev" })).rejects.toThrow(/not one of the options/u);
+    expect(t.sent).toEqual([]);
+  });
+
+  it("answers from the CLI too", async () => {
+    const t = setup();
+    const message = await decision(t);
+    const result = await t.cli("answer", message.id, "main");
+    expect(result.stdout).toBe(`Answered ${message.id}: main\n`);
+    expect(t.sent[0]?.text).toBe('Answer to "Which branch?": main');
+  });
+});
+
+describe("quiet mode switch", () => {
+  it("turns on and off from the CLI and the app, and lists quiet threads", async () => {
+    const t = setup({ quiet: false });
+    expect((await t.cli("on")).stdout).toContain(`Quiet mode is on for ${THREAD}`);
+    expect(t.metadata.get(THREAD)).toEqual({ quiet: true });
+    expect(await t.harness.callRpc("quietThreads", { threadIds: [THREAD, "thr_other"] })).toEqual({ quiet: [THREAD] });
+    await t.harness.callRpc("setQuiet", { threadId: THREAD, quiet: false });
+    expect(t.metadata.get(THREAD)).toEqual({});
+    expect((await t.cli("status", "--json")).stdout).toBe(`${JSON.stringify({ threadId: THREAD, quiet: false, messages: 0, openDecisions: 0 })}\n`);
+  });
+
+  it("starts a thread that is quiet from its first turn, in the --like thread's environment", async () => {
+    const t = setup();
+    const result = await t.cli("new", "--title", "Orchestrator", "Coordinate", "the", "release");
+    expect(result.stdout).toBe("Started quiet thread thr_new\n");
+    expect(t.spawned).toMatchObject([
+      {
+        projectId: PROJECT,
+        environment: { type: "reuse", environmentId: "env_1" },
+        providerId: "claude-code",
+        prompt: "Coordinate the release",
+        pluginMetadata: { quiet: true },
+        title: "Orchestrator",
+      },
+    ]);
+  });
+});
+
+describe("cleanup", () => {
+  it("deletes a thread's messages with the thread", async () => {
+    const t = setup();
+    await t.send({ text: "one" });
+    await t.harness.emitThreadEvent("thread.deleted", { thread: makeThreadResponse({ id: THREAD }) } as never);
+    expect((await t.cli("status", "--json")).stdout).toContain('"messages":0');
+  });
+});
