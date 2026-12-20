@@ -1,6 +1,7 @@
 import type { Dataset } from "./dataset";
 import { normalize } from "./search";
-import type { ApiOperation, OperationHttp, ServiceApi, ServiceEntity } from "./types";
+import { parameterLines, parameterNames, requestBodyLines, responseLines, responseSummary, SCHEMA_BRIEF, SCHEMA_FULL, schemasNamed, type SchemaOptions } from "./schema";
+import type { ApiBody, ApiOperation, Components, OperationHttp, ServiceApi, ServiceEntity } from "./types";
 
 /** How many API rows a service prints before "… N more". */
 export const API_ROW_LIMIT = 40;
@@ -130,16 +131,19 @@ export type OperationMatch =
   /** An HTTP operation: by operationId, path, or "METHOD path". */
   | { kind: "http"; rows: ApiRow[]; how: string }
   /** A stage-2 operation by its full name: "Nudm_SDM_Get". */
-  | { kind: "stage2"; service: ServiceEntity; operation: ServiceEntity["operations"][number] };
+  | { kind: "stage2"; service: ServiceEntity; operation: ServiceEntity["operations"][number] }
+  /** The schemas of that name in the APIs' OpenAPI files: "SmContextCreateData". */
+  | { kind: "schema"; keys: string[]; name: string };
 
 /**
  * The SBI operations a query names, or null when it names none:
  *   - a stage-2 operation's full name: "Nudm_SDM_Get", "Nsmf_PDUSession_CreateSMContext";
  *   - an operationId: "GetNSSAI", "PostSmContexts";
+ *   - a schema name, when no operationId has it and `schemas` allows it: "SmContextCreateData", "Snssai";
  *   - a path or URI, optionally after a method and an API or service name: "/sm-contexts",
  *     "POST /sm-contexts/{smContextRef}/modify", "nudm-sdm /{supi}/nssai", "{apiRoot}/nnrf-disc/v1/nf-instances".
  */
-export function matchOperations(dataset: Dataset, query: string, serviceFilter: (service: ServiceEntity) => boolean = () => true): OperationMatch | null {
+export function matchOperations(dataset: Dataset, query: string, serviceFilter: (service: ServiceEntity) => boolean = () => true, schemas = true): OperationMatch | null {
   const text = query.trim();
   const stage2 = /^(N[A-Za-z0-9]+(?:-[a-z]+)?_[A-Za-z0-9-]+?)_([A-Za-z0-9]+)$/.exec(text);
   if (stage2?.[1] && stage2[2]) {
@@ -189,7 +193,28 @@ export function matchOperations(dataset: Dataset, query: string, serviceFilter: 
   const rows = [...allApiRows(dataset)].filter(
     (row) => serviceFilter(row.service) && row.operation.operationId !== null && normalize(row.operation.operationId) === id,
   );
-  return rows.length > 0 ? { kind: "http", rows, how: `operationId ${words[0]}` } : null;
+  if (rows.length > 0) return { kind: "http", rows, how: `operationId ${words[0]}` };
+  const keys = schemas ? schemasNamed(dataset.components, words[0] ?? "") : [];
+  return keys.length > 0 ? { kind: "schema", keys, name: words[0] ?? "" } : null;
+}
+
+const refsOf = (bodies: readonly ApiBody[] | undefined) => bodies?.flatMap((body) => body.refs ?? []) ?? [];
+
+/** The operations whose parameters, request bodies, or responses (shared ones included) name the schema. */
+export function operationsUsing(dataset: Dataset, key: string): ApiRow[] {
+  const sharedUsing = new Set(
+    Object.entries(dataset.components.responses)
+      .filter(([, response]) => refsOf(response.bodies).includes(key))
+      .map(([ref]) => ref),
+  );
+  return [...allApiRows(dataset)].filter(({ operation }) => {
+    const refs = [
+      ...operation.parameters.flatMap((parameter) => parameter.refs ?? []),
+      ...refsOf(operation.requestBodies),
+      ...operation.responses.flatMap((response) => (response.ref ? (sharedUsing.has(response.ref) ? [key] : []) : refsOf(response.bodies))),
+    ];
+    return refs.includes(key);
+  });
 }
 
 const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
@@ -200,10 +225,11 @@ function bodies(labels: readonly string[]): string {
 
 /**
  * A markdown table of API rows: method, path, stage-2 operation, summary; with `service`, the API and
- * service too; with `detail`, the operationId, bodies, and success codes instead of the summary.
+ * service too; with `detail`, the operationId, query and header parameters, request body, and every
+ * response status with its body instead of the summary.
  */
-export function apiTable(rows: readonly ApiRow[], options: { service?: boolean; detail?: boolean } = {}): string[] {
-  const columns = ["Method", "Path", ...(options.service ? ["API"] : []), "Operation", ...(options.detail ? ["operationId", "Request", "Success", "Response"] : ["Summary"])];
+export function apiTable(rows: readonly ApiRow[], components: Components, options: { service?: boolean; detail?: boolean } = {}): string[] {
+  const columns = ["Method", "Path", ...(options.service ? ["API"] : []), "Operation", ...(options.detail ? ["operationId", "Params", "Request", "Responses"] : ["Summary"])];
   const lines = [`| ${columns.join(" | ")} |`, `|${columns.map(() => "---").join("|")}|`];
   for (const row of rows) {
     const path = row.operation.custom ? `\`${row.operation.path}\` (custom)` : `\`${row.operation.path}\``;
@@ -211,7 +237,7 @@ export function apiTable(rows: readonly ApiRow[], options: { service?: boolean; 
     if (options.service) cells.push(`${row.api.name ?? row.api.file} (${row.service.name})`);
     cells.push(row.stage2.length > 0 ? row.stage2.join(", ") : "–");
     if (options.detail) {
-      cells.push(row.operation.operationId ?? "–", cell(bodies(row.operation.request)), row.operation.success.join(", ") || "–", cell(bodies(row.operation.response)));
+      cells.push(row.operation.operationId ?? "–", cell(parameterNames(row.operation)), cell(bodies(row.operation.request)), cell(responseSummary(components, row.operation.responses)));
     } else {
       cells.push(cell(row.operation.summary ?? row.operation.operationId ?? ""));
     }
@@ -220,18 +246,20 @@ export function apiTable(rows: readonly ApiRow[], options: { service?: boolean; 
   return lines;
 }
 
-/** One HTTP operation in full: URI, operationId, bodies, success codes, callbacks, and the stage-2 operations it carries. */
-export function operationDetail(row: ApiRow): string[] {
+/** One HTTP operation in full: URI, operationId, parameters, request body, every response, callbacks, and the stage-2 operations it carries. */
+export function operationDetail(row: ApiRow, components: Components, detail = false): string[] {
   const { api, operation } = row;
+  const options: SchemaOptions = detail ? SCHEMA_FULL : SCHEMA_BRIEF;
   const lines = [`### ${operation.method} ${fullUri(api, operation.path)}`];
   lines.push(`Service: ${row.service.name}; API ${api.name ?? api.file} ${api.version ?? ""} (${api.file}, ${api.spec.doc} V${api.spec.version})`.replace(/\s+\(/, " ("));
   if (operation.operationId) lines.push(`operationId: ${operation.operationId}`);
   if (operation.summary) lines.push(`Summary: ${operation.summary}`);
   if (operation.custom) lines.push(`Custom operation: ${operation.custom} (RPC-style ${operation.method} on the resource, TS 29.501 §4.6.1.2)`);
-  lines.push(`Request body: ${bodies(operation.request)}`);
-  lines.push(`Success: ${operation.success.length > 0 ? operation.success.join(", ") : "none listed"}; response body: ${bodies(operation.response)}`);
+  lines.push(operation.parameters.length > 0 ? "Parameters:" : "Parameters: none", ...parameterLines(components, operation, detail ? Infinity : 40));
+  lines.push(...requestBodyLines(components, operation.requestBodies, operation.requestRequired, options));
+  lines.push(...responseLines(components, operation.responses, options));
   for (const callback of operation.callbacks) {
-    lines.push(`Callback ${callback.name}: ${callback.method} ${callback.uri}, body ${bodies(callback.request)}`);
+    lines.push(`Callback ${callback.name}: ${callback.method} ${callback.uri}, body ${bodies(callback.request)}; responses ${responseSummary(components, callback.responses)}`);
   }
   lines.push(`Stage-2 operation: ${row.stage2.length > 0 ? row.stage2.map((name) => `${row.service.name}_${name}`).join(", ") : "none mapped"}`);
   return lines;

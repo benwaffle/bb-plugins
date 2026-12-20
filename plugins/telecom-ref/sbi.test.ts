@@ -6,6 +6,7 @@ import { fireEvent } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import { matchOperations } from "./api";
 import { bundledDataset } from "./dataset";
+import { schemaLines, SCHEMA_FULL } from "./schema";
 import plugin, { lookup, TOOL_NAME } from "./server";
 import type { ProtocolEntity, ServiceEntity } from "./types";
 
@@ -106,8 +107,8 @@ describe("SBI operation lookups", () => {
     expect(compact).toContain("Callbacks, producer to consumer: POST {$request.body#/callbackReference}");
     expect(compact).not.toContain("operationId");
     const detail = lookup(dataset, { query: "Nudm_SDM", detail: true }, "telecom-ref");
-    expect(detail).toContain("| Method | Path | Operation | operationId | Request | Success | Response |");
-    expect(detail).toContain("| GET | `/{supi}/nssai` | Get | GetNSSAI | none | 200 | Nssai |");
+    expect(detail).toContain("| Method | Path | Operation | operationId | Params | Request | Responses |");
+    expect(detail).toContain("| GET | `/{supi}/nssai` | Get | GetNSSAI | supported-features, plmn-id, disaster-roaming-ind, If-None-Match, If-Modified-Since | none | 200: Nssai;");
     expect(detail).toMatch(/- Info: PUT \/\{supi\}\/am-data\/sor-ack.*\(TS 29\.503 §5\.2\.2\.6\)/);
   });
 
@@ -120,6 +121,76 @@ describe("SBI operation lookups", () => {
     const output = lookup(dataset, { query: "GetNSSAI" }, "telecom-ref");
     expect(output).toContain("### GET {apiRoot}/nudm-sdm/v2/{supi}/nssai");
     expect(output).toContain("Stage-2 operation: Nudm_SubscriberDataManagement_Get");
+  });
+
+  it("lists query and header parameters with type, required, enum, and description", () => {
+    const output = lookup(dataset, { query: "GetNSSAI" }, "telecom-ref");
+    expect(output).toContain("- supi (path, required): Supi");
+    expect(output).toMatch(/- plmn-id \(query, optional\): PlmnIdNid as application\/json — serving PLMN ID or SNPN ID/);
+    expect(output).toMatch(/- disaster-roaming-ind \(query, optional\): boolean \[default false\]/);
+    expect(output).toContain("- If-None-Match (header, optional): string");
+    const ops = matchOperations(dataset, "GetNSSAI");
+    const row = ops?.kind === "http" ? ops.rows[0] : null;
+    expect(row?.operation.parameters.map((parameter) => parameter.in)).toEqual(["path", "query", "query", "query", "header", "header"]);
+  });
+
+  it("prints every response status, with bodies and headers, resolving shared responses", () => {
+    const output = lookup(dataset, { query: "GetNSSAI" }, "telecom-ref");
+    expect(output).toMatch(/- 200 Expected response[^\n]*\n\s+body: Nssai \(application\/json\)/);
+    expect(output).toContain("header ETag: string");
+    expect(output).toMatch(/- 404[^\n]*\n\s+body: ProblemDetails \(application\/problem\+json\)/);
+    const op = matchOperations(dataset, "GetNSSAI");
+    const row = op?.kind === "http" ? op.rows[0] : null;
+    expect(row?.operation.responses.find((response) => response.status === "404")?.ref).toBe("TS29571_CommonData.yaml#404");
+    expect(dataset.components.responses["TS29571_CommonData.yaml#404"]?.bodies?.[0]?.label).toBe("ProblemDetails");
+  });
+
+  it("expands the request body schema: attributes, types, required, enums, limits", () => {
+    const output = lookup(dataset, { query: "POST nsmf-pdusession /sm-contexts" }, "telecom-ref");
+    expect(output).toContain("Request body (required):");
+    expect(output).toContain("multipart/related");
+    expect(output).toMatch(/SmContextCreateData \(TS 29\.502 V18[^)]*TS29502_Nsmf_PDUSession\.yaml\): object/);
+    expect(output).toMatch(/- servingNfId: NfInstanceId[^\n]*, required/);
+    expect(output).toMatch(/- unauthenticatedSupi: boolean \[default false\]/);
+    expect(output).toMatch(/- sNssai: Snssai/);
+    expect(output).toMatch(/- sst: integer \[minimum 0, maximum 255\], required/);
+  });
+
+  it("looks a schema up by name with its attributes and where it is used", () => {
+    const output = lookup(dataset, { query: "AccessType" }, "telecom-ref");
+    expect(output).toContain("## Schema AccessType");
+    expect(output).toContain("values: 3GPP_ACCESS | NON_3GPP_ACCESS");
+    expect(output).toMatch(/Used by \d+ operations?:/);
+    const create = lookup(dataset, { query: "SmContextCreateData" }, "telecom-ref");
+    expect(create).toMatch(/- sst: integer \[minimum 0, maximum 255\], required — Unsigned integer/);
+    expect(create).toMatch(/- sd: string \[pattern /);
+    expect(lookup(dataset, { query: "GetNSSAI" }, "telecom-ref")).not.toContain("## Schema");
+  });
+
+  it("opens nested schemas only to the depth asked and survives cyclic schemas", () => {
+    const brief = lookup(dataset, { query: "SmContextCreateData" }, "telecom-ref");
+    const full = lookup(dataset, { query: "SmContextCreateData", detail: true }, "telecom-ref");
+    expect(full.split("\n").length).toBeGreaterThan(brief.split("\n").length);
+    expect(brief.split("\n").length).toBeLessThan(120);
+    for (const key of Object.keys(dataset.components.schemas).slice(0, 3000)) {
+      expect(schemaLines(dataset.components, key, SCHEMA_FULL).length).toBeLessThanOrEqual(402);
+    }
+  });
+
+  it("keeps every schema and shared response an operation names in components", () => {
+    const { schemas, responses, files } = dataset.components;
+    expect(Object.keys(schemas).length).toBeGreaterThan(3000);
+    for (const key of Object.keys(schemas)) expect(files[key.slice(0, key.indexOf("#"))]).toBeDefined();
+    for (const entity of dataset.byId.values()) {
+      if (entity.kind !== "svc") continue;
+      for (const api of entity.apis) {
+        for (const op of api.operations) {
+          for (const response of op.responses) if (response.ref) expect(responses[response.ref]).toBeDefined();
+          for (const body of op.requestBodies) for (const ref of body.refs ?? []) expect(schemas[ref]).toBeDefined();
+          expect(op.success.every((code) => op.responses.some((response) => response.status === code))).toBe(true);
+        }
+      }
+    }
   });
 
   it("leaves operations out when the kind filter excludes services", () => {
@@ -167,6 +238,9 @@ describe("service page", () => {
     expect(row).toBeTruthy();
     fireEvent.click(row!);
     expect(view.getByText("SearchNFInstances")).toBeTruthy();
+    expect(view.getByText("Responses")).toBeTruthy();
+    expect(view.getAllByText(/target-nf-type \(query, required\)/).length).toBeGreaterThan(0);
+    expect(view.getAllByText("Schema contents").length).toBeGreaterThan(0);
     view.unmount();
   });
 

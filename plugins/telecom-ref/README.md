@@ -74,7 +74,7 @@ bb plugin install path:. --plugin telecom-ref
 | GTPv2-C | TS 29.274 V18.8.0, Sv messages TS 29.280 V18.0.0 | All message types with reply pairing, interfaces, and IE tables (presence, instance, grouped IEs); all IE types; all cause values; the header |
 | GTPv1-C | TS 29.060 V18.0.0 | All GTP-C message types with IE tables; all IE types, cause values, and extension headers; the header |
 | GTPv1-U | TS 29.281 V18.4.0 | All message types with IE tables, IE types, and extension headers; the header; UDP port 2152 and the interfaces of §1 |
-| SBI service APIs | The OpenAPI files in the zips of TS 29.502 to TS 29.675 and TS 32.291 at the versions cited, TS 29.122 for the NEF northbound APIs | 115 of 119 services: 120 APIs, 528 resources, 885 HTTP operations with operationId, summary, success codes, bodies, custom operations, and callbacks; 268 of 411 stage-2 operations mapped to a method and path |
+| SBI service APIs | The OpenAPI files in the zips of TS 29.502 to TS 29.675 and TS 32.291 at the versions cited, TS 29.122 for the NEF northbound APIs | 115 of 119 services: 120 APIs, 528 resources, 885 HTTP operations with operationId, summary, query, header, and path parameters (1,855), every declared response status (11,974) with its body and headers, request bodies, custom operations, and callbacks, plus 3,159 schemas from the same files with attributes, types, required, enums, and limits; 268 of 411 stage-2 operations mapped to a method and path |
 | PFCP | TS 29.244 V18.10.0 | All message types (Table 7.3-1) with reply pairing, reference points, and IE tables (§7.4, §7.5: presence, applicability on Sxa, Sxb, Sxc, N4, N4mb, grouped IEs); all IE types (Table 8.1.2-1); all cause values (§8.2.1); the header (§7.2.2) |
 
 Every AVP that the in-scope applications carry, directly or inside a grouped
@@ -118,9 +118,9 @@ listed as not mapped rather than guessed. Most unmapped operations (78) are
 NEF northbound services, which TS 29.522 describes by procedure rather than
 operation by operation. Four services have no API: Nmfaf_ContextManagement
 and Nnef_TrafficInfluence (no OpenAPI file in their stage-3 spec) and
-Nnwdaf_MLModelInfo and Nnwdaf_MLModelTrainingInfo (no stage-3 spec). Data
-types beyond their schema names, query parameters, and header lists are not
-included. The SBI protocol entry explains the HTTP/2 conventions, each with
+Nnwdaf_MLModelInfo and Nnwdaf_MLModelTrainingInfo (no stage-3 spec). Schemas are
+described from the OpenAPI files only: the stage-3 prose around them is not
+included, and descriptions are the files' own first sentence. The SBI protocol entry explains the HTTP/2 conventions, each with
 the TS 29.500, TS 29.501, TS 29.510, TS 29.573, or TS 33.501 clause it
 summarizes.
 

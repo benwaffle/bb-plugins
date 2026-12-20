@@ -1,7 +1,7 @@
 import { API_ROW_LIMIT, apiRows, apiTable, callbackRows, stage2Lines } from "./api";
 import { entityShortName, entityTitle, gtpLabel, hexByte, KIND_BADGES, vendorLabel, type Dataset } from "./dataset";
 import type { SearchHit } from "./search";
-import type { AvpFlags, AvpRef, Entity, GtpIeRow, GtpIeTable, PfcpIeRow, PfcpIeTable, ProtocolHeader, ServiceEntity, SpecRef } from "./types";
+import type { AvpFlags, AvpRef, Entity, GtpIeRow, GtpIeTable, PfcpIeRow, PfcpIeTable, ProtocolHeader, Components, ServiceEntity, SpecRef } from "./types";
 
 /** The nav panel path the page lives under, `/plugins/<pluginId>/<PANEL_PATH>/<entity id>`. */
 export const PANEL_PATH = "ref";
@@ -290,7 +290,7 @@ export function formatHit(hit: SearchHit, dataset: Dataset): string {
  * `detail`, every row (not the first API_ROW_LIMIT) with its operationId, bodies, and success codes,
  * and each stage-2 operation with its mapping and stage-3 clause.
  */
-export function serviceApiLines(entity: ServiceEntity, detail: boolean): string[] {
+export function serviceApiLines(entity: ServiceEntity, detail: boolean, components: Components): string[] {
   const lines: string[] = [];
   if (entity.apis.length === 0) {
     if (entity.apiNote) lines.push(`HTTP API: none (${entity.apiNote}).`);
@@ -303,7 +303,7 @@ export function serviceApiLines(entity: ServiceEntity, detail: boolean): string[
     lines.push("", `API ${api.name ?? api.file}${api.version ? ` ${api.version}` : ""}: ${api.baseUri} (${source})`);
     const rows = apiRows(entity, api);
     const shown = detail ? rows : rows.slice(0, API_ROW_LIMIT);
-    lines.push(...apiTable(shown, { detail }));
+    lines.push(...apiTable(shown, components, { detail }));
     if (rows.length > shown.length) {
       lines.push(`… ${rows.length - shown.length} more; look up a path (\`${api.name ?? api.file} /path\`) or ask for detail.`);
     }
@@ -382,7 +382,7 @@ export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string,
       });
       const more = entity.operations.length - shown.length;
       if (shown.length > 0) lines.push(`Operations: ${shown.join("; ")}${more > 0 ? `; … ${more} more` : ""}`);
-      lines.push(...serviceApiLines(entity, options.detail ?? false));
+      lines.push(...serviceApiLines(entity, options.detail ?? false, dataset.components));
       section("Producer", [entity.producer]);
       section("Consumers", entity.consumers);
       section("Reference points", entity.interfaces);
