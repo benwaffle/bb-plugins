@@ -68,7 +68,7 @@
   ],
   "scripts": {
     "build": "env -u BB_CLI bb plugin build .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "types:check": "env -u BB_CLI bb plugin types --check .",
     "types:refresh": "env -u BB_CLI bb plugin types .",
     "test": "vitest run --config vitest.config.ts",
