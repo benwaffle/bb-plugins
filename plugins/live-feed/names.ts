@@ -72,6 +72,18 @@ export function runPaths(storageRoot: string, run: string): RunPaths {
   return { directory, feed, client };
 }
 
+/**
+ * Control characters, the line and paragraph separators, and the bidi
+ * embedding, override and isolate controls: characters that can move the
+ * cursor, recolor or reorder a terminal line.
+ */
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+
+/** `text` with each unprintable character replaced by `?`, for page names and notes shown in a terminal or log. */
+export function printable(text: string): string {
+  return text.replace(UNPRINTABLE, "?");
+}
+
 /** Storage-relative path of a run's files, for messages and directives. */
 export function relativeRunFile(run: string, kind: "feed" | "client"): string {
   requireRunName(run);

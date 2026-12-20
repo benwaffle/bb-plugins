@@ -1,7 +1,7 @@
 import type { BbPluginApi, PluginCliContext, PluginCliExecutionResult } from "@get-bb/plugin-sdk";
 import { hostContract, hostSignals } from "./contract.js";
 import { MAX_LINE_BYTES } from "./feed.js";
-import { isRunName, relativeRunFile, requireRunName, THREAD_ID_PATTERN } from "./names.js";
+import { isRunName, printable, relativeRunFile, requireRunName, THREAD_ID_PATTERN } from "./names.js";
 import { LiveFeeds, type HostOps, type RunRecord, type RunStore } from "./runs.js";
 import type { PageNote } from "./pages.js";
 
@@ -64,11 +64,6 @@ function createHostClient(bb: BbPluginApi) {
 }
 
 const ok = (stdout: string): PluginCliExecutionResult => ({ exitCode: 0, stdout: `${stdout}\n`, stderr: "" });
-/** `text` with control characters replaced, so a page name cannot send terminal escapes. */
-function printable(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
-}
-
 function noteLines(notes: readonly PageNote[]): string[] {
   return notes.map(({ page, note }) => `${printable(page)}: ${printable(note)}`);
 }

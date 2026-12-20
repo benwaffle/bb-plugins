@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { printable } from "./names.js";
 
 /**
  * inline-vis renders a page from its HTML alone in an opaque-origin frame. A
@@ -272,9 +273,9 @@ export interface Inlined {
   stopped: string | null;
 }
 
-/** A tag name as a note shows it: at most 32 characters, with control characters replaced. */
+/** A tag name as a note shows it: at most 32 characters, with unprintable characters replaced. */
 function shown(name: string): string {
-  const clean = name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
+  const clean = printable(name);
   return clean.length > 32 ? `${clean.slice(0, 32)}...` : clean;
 }
 

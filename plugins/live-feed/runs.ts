@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { frozenClientSource, frozenJson, liveClientSource, type FrozenEvent } from "./client.js";
 import { START_OF_FEED, type FeedCursor, type FeedEvent } from "./feed.js";
 import { hashKey, keyMatches, mintKey } from "./keys.js";
+import { printable } from "./names.js";
 import { controlFrame, eventFrame, openSseStream, type SseStream } from "./sse.js";
 import type { InlinedPages, PageNote } from "./pages.js";
 
@@ -204,7 +205,7 @@ export class LiveFeeds {
       const { events } = await this.readAll(record);
       const frozen = trimFrozen(events.map(toFrozen));
       const { notes } = await this.options.host.writeClient(record, frozenClientSource(run, frozen, frozen[0]?.id ?? 0));
-      for (const { page, note } of notes) this.options.log.warn(`live-feed: froze run ${run} (${reason}), but ${page}: ${note}`);
+      for (const { page, note } of notes) this.options.log.warn(`live-feed: froze run ${run} (${reason}), but ${printable(page)}: ${printable(note)}`);
       return { notes };
     } catch (error) {
       this.options.log.warn(`live-feed: could not freeze run ${run} (${reason}): ${message(error)}`);
@@ -562,7 +563,9 @@ export function trimFrozen(events: FrozenEvent[]): FrozenEvent[] {
   let bytes = 0;
   let start = events.length;
   while (start > 0) {
-    const size = Buffer.byteLength(frozenJson(events[start - 1])) + 1;
+    // frozenValueSource writes each of these JSON characters as one in the string literal, `\` and `"` as six.
+    const json = frozenJson(events[start - 1]);
+    const size = json.length + 5 * (json.match(/[\\"]/g)?.length ?? 0) + 1;
     if (bytes + size > FROZEN_MAX_BYTES) break;
     bytes += size;
     start -= 1;
