@@ -48,6 +48,8 @@ updates:
       - dependency-name: "@radix-ui/react-popover"
       - dependency-name: "@radix-ui/react-select"
       - dependency-name: "@radix-ui/react-tooltip"
+      - dependency-name: "sonner"
+      - dependency-name: "tailwind-merge"
 
   - package-ecosystem: github-actions
     directory: /
