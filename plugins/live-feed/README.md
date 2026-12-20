@@ -71,8 +71,10 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
   the client. The host reads the client from disk, so the key never passes
   through the CLI. Every later client write (a new key, or the frozen copy
   when the run ends) rewrites those blocks in `live/*.html` too. Pages are
-  scanned in one linear pass that skips comments and other scripts, pages
-  that never mention the run are not parsed, named pipes and unreadable pages
+  scanned in one linear pass that skips comments, declarations, quoted
+  attribute values and the content of raw-text elements (script, style,
+  textarea, title and the like), and stops once the result would pass
+  5 MiB. Pages that never mention the run are not parsed, named pipes and unreadable pages
   are skipped one by one, and a rewritten page is written with mode 0600
   because it holds the key. Frozen
   clients keep the newest 4 MiB of events so an inlined page stays under

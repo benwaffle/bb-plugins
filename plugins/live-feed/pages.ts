@@ -42,12 +42,56 @@ function attributes(text: string): Map<string, string> {
   return found;
 }
 
-/** Index of the next `</script` (any case) at or after `from`, or -1. */
-function closingScript(html: string, from: number): number {
+/**
+ * Elements whose content HTML reads as text up to their own end tag, so
+ * anything that looks like a tag inside them is not one.
+ */
+const RAW_TEXT_ELEMENTS = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
+
+/** Index of the next `</name` (any case) ending in whitespace, `/` or `>` at or after `from`, or -1. */
+function closingTag(html: string, name: string, from: number): number {
   for (let at = html.indexOf("</", from); at !== -1; at = html.indexOf("</", at + 2)) {
-    if (html.slice(at + 2, at + 8).toLowerCase() === "script") return at;
+    if (html.slice(at + 2, at + 2 + name.length).toLowerCase() === name && /[\s/>]/.test(html.charAt(at + 2 + name.length))) {
+      return at;
+    }
   }
   return -1;
+}
+
+/**
+ * Index of the `>` that ends the start tag whose attributes begin at `from`,
+ * or -1. A quoted attribute value is skipped whole, so a `>` or `<` inside
+ * it does not end the tag.
+ */
+function startTagEnd(html: string, from: number): number {
+  let afterEquals = false;
+  for (let at = from; at < html.length; at += 1) {
+    const char = html[at]!;
+    if (char === ">") return at;
+    if (char === "=") {
+      afterEquals = true;
+      continue;
+    }
+    if (afterEquals && (char === '"' || char === "'")) {
+      const close = html.indexOf(char, at + 1);
+      if (close === -1) return -1;
+      at = close;
+      afterEquals = false;
+      continue;
+    }
+    if (!/\s/.test(char)) afterEquals = false;
+  }
+  return -1;
+}
+
+/** Index just past the comment starting at `at` (`<!--`), following HTML's rules for `<!-->`, `<!--->` and `--!>`, or -1. */
+function commentEnd(html: string, at: number): number {
+  if (html.startsWith(">", at + 4)) return at + 5;
+  if (html.startsWith("->", at + 4)) return at + 6;
+  const ends = [html.indexOf("-->", at + 4), html.indexOf("--!>", at + 4)].filter((end) => end !== -1);
+  if (ends.length === 0) return -1;
+  const end = Math.min(...ends);
+  return end + (html.startsWith("--!>", end) ? 4 : 3);
 }
 
 /** Whether `html` mentions the run's client at all; pages that do not are never parsed. */
@@ -55,45 +99,71 @@ export function mentionsRun(html: string, run: string): boolean {
   return html.includes(`${run}.live.js`) || html.includes("data-bb-live");
 }
 
+export interface Inlined {
+  html: string;
+  blocks: number;
+  /** Set when the result would pass `maxLength`; `html` is then the input unchanged. */
+  tooLarge: boolean;
+}
+
 /**
- * Replace each `<script src="<run>.live.js"></script>` and each existing
- * `data-bb-live="<run>"` block in `html` with an inline block holding
- * `client`. One linear pass: comments and the bodies of other scripts are
- * skipped whole, so text that only looks like a tag inside them is never
- * matched, and a start tag is inspected only up to MAX_TAG_CHARS.
+ * Replace each top-level `<script src="<run>.live.js"></script>` and each
+ * existing `data-bb-live="<run>"` block in `html` with an inline block
+ * holding `client`. One linear pass that tokenizes the way HTML does for
+ * what matters here: comments (including `<!-->` and `--!>`), `<!...>` and
+ * `<?...>` declarations, end tags, quoted attribute values, and the content
+ * of script, style, textarea, title and the other raw-text elements are all
+ * skipped whole, and `<plaintext>` ends the scan. So text that only looks
+ * like a marker is never replaced. A start tag's attributes are read only up
+ * to MAX_TAG_CHARS. The pass stops as soon as the output would exceed
+ * `maxLength` characters, without building it.
  */
-export function inlineClient(html: string, run: string, client: string): { html: string; blocks: number } {
+export function inlineClient(html: string, run: string, client: string, maxLength = Number.POSITIVE_INFINITY): Inlined {
   const block = `<script data-bb-live="${run}">\n${scriptText(client)}\n</script>`;
   const parts: string[] = [];
   let copied = 0;
+  let length = 0;
   let blocks = 0;
   let at = html.indexOf("<");
   while (at !== -1) {
+    const next = html.charAt(at + 1);
     if (html.startsWith("<!--", at)) {
-      const end = html.indexOf("-->", at + 4);
+      const end = commentEnd(html, at);
       if (end === -1) break;
-      at = html.indexOf("<", end + 3);
+      at = html.indexOf("<", end);
       continue;
     }
-    const isScript =
-      html.slice(at + 1, at + 7).toLowerCase() === "script" && /[\s>/]/.test(html.charAt(at + 7));
-    if (!isScript) {
+    if (next === "!" || next === "?" || next === "/") {
+      const end = html.indexOf(">", at + 2);
+      if (end === -1) break;
+      at = html.indexOf("<", end + 1);
+      continue;
+    }
+    const name = /^[A-Za-z][A-Za-z0-9-]*/.exec(html.slice(at + 1, at + 33))?.[0]?.toLowerCase();
+    if (name === undefined) {
       at = html.indexOf("<", at + 1);
       continue;
     }
-    const tagEnd = html.indexOf(">", at + 7);
+    const tagEnd = startTagEnd(html, at + 1 + name.length);
     if (tagEnd === -1) break;
-    const close = closingScript(html, tagEnd + 1);
+    if (name === "plaintext") break;
+    if (!RAW_TEXT_ELEMENTS.has(name)) {
+      at = html.indexOf("<", tagEnd + 1);
+      continue;
+    }
+    const close = closingTag(html, name, tagEnd + 1);
     if (close === -1) break;
-    const closeEnd = html.indexOf(">", close + 8);
+    const closeEnd = html.indexOf(">", close + 2 + name.length);
     if (closeEnd === -1) break;
-    if (tagEnd - at <= MAX_TAG_CHARS) {
+    if (name === "script" && tagEnd - at <= MAX_TAG_CHARS) {
       const attrs = attributes(html.slice(at + 7, tagEnd));
       const src = attrs.get("src");
       const ours =
         attrs.get("data-bb-live") === run ||
         ((src === `${run}.live.js` || src === `./${run}.live.js`) && html.slice(tagEnd + 1, close).trim() === "");
       if (ours) {
+        length += at - copied + block.length;
+        if (length + (html.length - closeEnd - 1) > maxLength) return { html, blocks: 0, tooLarge: true };
         parts.push(html.slice(copied, at), block);
         copied = closeEnd + 1;
         blocks += 1;
@@ -101,9 +171,9 @@ export function inlineClient(html: string, run: string, client: string): { html:
     }
     at = html.indexOf("<", closeEnd + 1);
   }
-  if (blocks === 0) return { html, blocks };
+  if (blocks === 0) return { html, blocks, tooLarge: false };
   parts.push(html.slice(copied));
-  return { html: parts.join(""), blocks };
+  return { html: parts.join(""), blocks, tooLarge: false };
 }
 
 interface RegularFile {
@@ -130,22 +200,39 @@ async function readRegularFile(file: string, maxBytes: number): Promise<RegularF
   }
 }
 
-/** Read the run's client back from disk, so the key never has to pass through the server. */
+/**
+ * Read the run's client back from disk, so the key never has to pass through
+ * the server. Null when there is no client file; throws when something other
+ * than a regular file of at most MAX_CLIENT_BYTES is in its place.
+ */
 export async function readClient(clientFile: string): Promise<string | null> {
-  return (await readRegularFile(clientFile, MAX_CLIENT_BYTES))?.text ?? null;
+  const read = await readRegularFile(clientFile, MAX_CLIENT_BYTES);
+  if (read !== null) return read.text;
+  const stats = await lstat(clientFile).catch(() => null);
+  if (stats === null) return null;
+  throw new Error(
+    stats.isFile() ? "the run's client file is too large to inline" : "the run's client is not a regular file",
+  );
 }
 
-/** Whether `directory` still resolves to itself inside its parent, and `file` is still `read`. */
-async function unchanged(directory: string, file: string, read: RegularFile): Promise<boolean> {
-  const [realDirectory, realParent, current] = await Promise.all([
+/** The real path of `directory`, when it resolves to itself inside its parent's real path; otherwise null. */
+async function plainRealDirectory(directory: string): Promise<string | null> {
+  const [realDirectory, realParent] = await Promise.all([
     realpath(directory).catch(() => null),
     realpath(path.dirname(directory)).catch(() => null),
-    lstat(file).catch(() => null),
   ]);
+  if (realDirectory === null || realParent === null) return null;
+  return realDirectory === path.join(realParent, path.basename(directory)) ? realDirectory : null;
+}
+
+/**
+ * Whether `directory` still resolves to the same real path as when the pass
+ * started (so no component of it was swapped) and `file` is still `read`.
+ */
+async function unchanged(directory: string, realDirectory: string, file: string, read: RegularFile): Promise<boolean> {
+  const [now, current] = await Promise.all([plainRealDirectory(directory), lstat(file).catch(() => null)]);
   return (
-    realDirectory !== null &&
-    realParent !== null &&
-    realDirectory === path.join(realParent, path.basename(directory)) &&
+    now === realDirectory &&
     current !== null &&
     current.isFile() &&
     current.dev === read.dev &&
@@ -153,12 +240,18 @@ async function unchanged(directory: string, file: string, read: RegularFile): Pr
   );
 }
 
-async function rewritePage(directory: string, run: string, client: string, name: string): Promise<boolean> {
+async function rewritePage(
+  directory: string,
+  realDirectory: string,
+  run: string,
+  client: string,
+  name: string,
+): Promise<boolean> {
   const file = path.join(directory, name);
   const read = await readRegularFile(file, MAX_PAGE_BYTES);
   if (read === null || !mentionsRun(read.text, run)) return false;
-  const result = inlineClient(read.text, run, client);
-  if (result.blocks === 0 || result.html === read.text) return false;
+  const result = inlineClient(read.text, run, client, MAX_PAGE_BYTES);
+  if (result.tooLarge || result.blocks === 0 || result.html === read.text) return false;
   if (Buffer.byteLength(result.html) > MAX_PAGE_BYTES) return false;
   const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   // The rewritten page holds the run's key, so only its owner may read it.
@@ -170,7 +263,7 @@ async function rewritePage(directory: string, run: string, client: string, name:
   }
   try {
     // The directory or page could have been swapped while it was rewritten.
-    if (!(await unchanged(directory, file, read))) {
+    if (!(await unchanged(directory, realDirectory, file, read))) {
       await rm(temporary, { force: true });
       return false;
     }
@@ -190,11 +283,13 @@ async function rewritePage(directory: string, run: string, client: string, name:
  * rewritten.
  */
 export async function inlineIntoPages(directory: string, run: string, client: string): Promise<string[]> {
+  const realDirectory = await plainRealDirectory(directory);
+  if (realDirectory === null) throw new Error("the live directory does not resolve inside its parent");
   const rewritten: string[] = [];
   for (const name of (await readdir(directory)).sort()) {
     if (name.startsWith(".") || !PAGE_EXTENSIONS.has(path.extname(name).toLowerCase())) continue;
     try {
-      if (await rewritePage(directory, run, client, name)) rewritten.push(name);
+      if (await rewritePage(directory, realDirectory, run, client, name)) rewritten.push(name);
     } catch {
       // Skipped: unreadable, or changed underneath the rewrite.
     }
