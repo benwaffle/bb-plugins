@@ -177,13 +177,18 @@ describe("inlineIntoPages", () => {
     await writeFile(join(directory, "b-partial.html"), `${tag}\n<plaintext>${tag}`);
     await writeFile(join(directory, "c-hidden.html"), `<!-- ${tag} -->`);
     await writeFile(join(directory, "d-template.html"), `<template><col>${tag}</template>`);
+    await writeFile(join(directory, "e-long.html"), `${tag}<svg></a\u001b${"x".repeat(100_000)}>${tag}`);
     const { pages, notes } = await inlineIntoPages(directory, "build", "x()");
-    expect(pages).toEqual(["b-partial.html"]);
+    expect(pages).toEqual(["b-partial.html", "e-long.html"]);
     expect(notes).toEqual([
       { page: "a-frameset.html", note: "has a <frameset>, which can drop the body before it" },
       { page: "b-partial.html", note: "stopped early (<plaintext>, at line 2); no script tag after that point was inlined" },
       { page: "c-hidden.html", note: 'has no <script src="build.live.js"></script> that HTML would run' },
       { page: "d-template.html", note: "stopped early (<col> inside <template>, at line 1); no script tag after that point was inlined" },
+      {
+        page: "e-long.html",
+        note: `stopped early (</a?${"x".repeat(30)}...> could close SVG or MathML content through an HTML element, at line 1); no script tag after that point was inlined`,
+      },
     ]);
   });
 

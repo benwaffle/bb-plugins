@@ -285,8 +285,8 @@ export function createHostEntry(options: HostEntryOptions = {}) {
           await handle.close();
         }
         await writeAtomically(paths.directory, paths.client, client);
-        const { pages } = await inlineIntoPages(paths.directory, run, client);
-        return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed), pages };
+        const { pages, notes } = await inlineIntoPages(paths.directory, run, client);
+        return { created, lines: reset || created ? 0 : await countLines(paths.directory, paths.feed), pages, notes };
       },
 
       async append({ storageRoot, thread, run, lines }, context) {
@@ -310,8 +310,7 @@ export function createHostEntry(options: HostEntryOptions = {}) {
       async writeClient({ storageRoot, thread, run, client }, context) {
         const paths = await confine({ storageRoot, thread, run }, context);
         await writeAtomically(paths.directory, paths.client, client);
-        const { pages } = await inlineIntoPages(paths.directory, run, client);
-        return { written: true, pages };
+        return { written: true, ...(await inlineIntoPages(paths.directory, run, client)) };
       },
 
       async inlinePages({ storageRoot, thread, run }, context) {

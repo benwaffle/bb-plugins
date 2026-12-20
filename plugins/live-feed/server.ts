@@ -3,6 +3,7 @@ import { hostContract, hostSignals } from "./contract.js";
 import { MAX_LINE_BYTES } from "./feed.js";
 import { isRunName, relativeRunFile, requireRunName, THREAD_ID_PATTERN } from "./names.js";
 import { LiveFeeds, type HostOps, type RunRecord, type RunStore } from "./runs.js";
+import type { PageNote } from "./pages.js";
 
 const KV_PREFIX = "run:";
 
@@ -46,9 +47,7 @@ function hostOps(client: ReturnType<typeof createHostClient>): HostOps {
     append: async (record, lines) => {
       await client.call("append", { ...target(record), lines }, on(record));
     },
-    writeClient: async (record, source) => {
-      await client.call("writeClient", { ...target(record), client: source }, on(record));
-    },
+    writeClient: (record, source) => client.call("writeClient", { ...target(record), client: source }, on(record)),
     inlinePages: (record) => client.call("inlinePages", target(record), on(record)),
     read: (record, args) => client.call("read", { ...target(record), ...args }, on(record)),
     watch: async (record, args) => {
@@ -65,6 +64,15 @@ function createHostClient(bb: BbPluginApi) {
 }
 
 const ok = (stdout: string): PluginCliExecutionResult => ({ exitCode: 0, stdout: `${stdout}\n`, stderr: "" });
+/** `text` with control characters replaced, so a page name cannot send terminal escapes. */
+function printable(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
+}
+
+function noteLines(notes: readonly PageNote[]): string[] {
+  return notes.map(({ page, note }) => `${printable(page)}: ${printable(note)}`);
+}
+
 const fail = (stderr: string, exitCode = 1): PluginCliExecutionResult => ({ exitCode, stdout: "", stderr: `${stderr}\n` });
 
 function describe(record: RunRecord, clients: number): string {
@@ -180,7 +188,7 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
         if (names.length !== 1) return fail("usage: bb live init <run> [--reset]", 2);
         const run = requireRunName(names[0]);
         const storage = await bb.sdk.threads.storageLocation({ threadId: thread });
-        const { created, lines, pages, previous } = await feeds.init({
+        const { created, lines, pages, notes, previous } = await feeds.init({
           thread,
           run,
           hostId: storage.hostId,
@@ -200,7 +208,8 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
             "",
             `feed:   $BB_THREAD_STORAGE/${feed}   (append one JSON value per line; {"done":true} ends the run)`,
             `client: $BB_THREAD_STORAGE/${client}   (include it from a page in live/)`,
-            ...(pages.length > 0 ? [`pages updated with the new key: ${pages.join(", ")}`] : []),
+            ...(pages.length > 0 ? [`pages updated with the new key: ${pages.map(printable).join(", ")}`] : []),
+            ...noteLines(notes),
             "",
             `page ($BB_THREAD_STORAGE/live/${run}.html):`,
             `  <script src="${run}.live.js"></script>`,
@@ -218,9 +227,9 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
         const { pages, notes } = await feeds.inlinePages(thread, run);
         const summary =
           pages.length > 0
-            ? `put ${run}'s client inline in ${pages.join(", ")}`
+            ? `put ${run}'s client inline in ${pages.map(printable).join(", ")}`
             : `no page in live/ needed ${run}'s client inlined: none includes ${run}.live.js, or each already has its current client`;
-        return ok([summary, ...notes.map(({ page, note }) => `${page}: ${note}`)].join("\n"));
+        return ok([summary, ...noteLines(notes)].join("\n"));
       }
       case "send": {
         const [name, ...values] = rest;
@@ -262,7 +271,8 @@ export default async function liveFeedPlugin(bb: BbPluginApi): Promise<void> {
         if (name === undefined) return fail("usage: bb live revoke <run>", 2);
         const run = requireRunName(name);
         const revoked = await feeds.revoke(thread, run, "revoked from the CLI");
-        return ok(revoked ? `ended ${run}; its page keeps its final state` : `${run} had already ended`);
+        if (revoked === null) return ok(`${run} had already ended`);
+        return ok([`ended ${run}; its page keeps its final state`, ...noteLines(revoked.notes)].join("\n"));
       }
       default:
         return fail(`unknown command "${command}"\n\n${USAGE}`, 2);

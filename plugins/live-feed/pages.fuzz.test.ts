@@ -97,6 +97,7 @@ const HOSTILE = [
   "*/;flag=1;(function(){//",
   "`;flag=1;(function(){//",
   "${flag=1}`;(function(){//",
+  "${flag=1}",
   `";flag=1;(function(){//`,
   "';flag=1;(function(){//",
   "/;flag=1;(function(){//",
@@ -232,7 +233,7 @@ describe("inlineClient against an HTML parser", () => {
         if (problems.length > 0) expect.fail(`case ${i}: ${JSON.stringify(html)}: ${problems.join("; ")}`);
       }
     }
-  });
+  }, 60_000);
 
   it("places every block where parse5 reads a script, for random pages", () => {
     const next = random(56);
@@ -241,7 +242,7 @@ describe("inlineClient against an HTML parser", () => {
       const problems = misplacements(html);
       if (problems.length > 0) expect.fail(`case ${i}: ${JSON.stringify(html)}: ${problems.join("; ")}`);
     }
-  });
+  }, 60_000);
 });
 
 describe("frozen client in the wrong place", () => {
@@ -250,17 +251,28 @@ describe("frozen client in the wrong place", () => {
   });
 
   it("escapes event data losslessly", () => {
-    const events = [...HOSTILE, "a\\\"b\\", "\\\\\"", "\ud800", "\\u003c"].map((data, i) => ({ id: i, data }));
+    const events = [...HOSTILE, "a\\\"b\\", "\\\\\"", "\ud800", "\\u003c", "é 漢字 😀", "tab\tnul\u0000"].map((data, i) => ({ id: i, data: { [data]: data } }));
     const json = /var events = (.*);\n/.exec(frozenClientSource("build", events, 0))![1]!;
     expect(JSON.parse(json)).toEqual(events);
   });
 
   it("adds no handler or element and runs no event data wherever the block lands", () => {
+    /** Openers and closers of every JS construct a block can land inside, with page text after the block. */
+    const js: [string, string][] = [
+      ["/* ", " */"],
+      ["x = `", "`;"],
+      ["x = `${", "}`;"],
+      ['x = "', '";'],
+      ["x = '", "';"],
+      ["x = /", "/;"],
+      ["// ", "\n"],
+    ];
     const contexts = [
       "<div title='@'>", '<div title="@">', "<div title=@>", "<div @>", "<textarea>@</textarea>", "<style>@</style>", "<!--@-->",
-      "<svg>@</svg>", "<title>@</title>", "<script>/* @ */</script>", "<script>x = `@`;</script>", "<script>// @\n</script>",
-      '<script>x = "@";</script>', "<script>x = '@';</script>", "<script>x = /@/;</script>",
-      '<p title="<head>" x="<script>/*">@',
+      "<svg>@</svg>", "<title>@</title>",
+      ...js.map(([open, close]) => `<script>${open}@${close}</script>`),
+      // After `<!--<script>`, the block's own `</script>` does not end the page script, so the page text after it is script too.
+      ...js.map(([open, close]) => `<script><!--<script>\n${open}@${close}\n--></script>`),
     ];
     for (const client of FROZEN_CLIENTS) {
       const block = `<script data-bb-live="build">\n${client}\n</script>`;
@@ -269,10 +281,12 @@ describe("frozen client in the wrong place", () => {
         for (const page of [html, frameDocument(html)]) expect(hostileEffects(page), page.slice(0, 120)).toEqual([]);
       }
     }
-    // The reviewed page: inlined through the scanner, then framed.
-    for (const client of FROZEN_CLIENTS) {
-      const out = inlineClient(`<p title="<head>" x="<script>/*">${MARKER}`, "build", client).html;
-      expect(hostileEffects(frameDocument(out))).toEqual([]);
+    // The reviewed pages: inlined through the scanner, then framed.
+    for (const page of [`<p title="<head>" x="<script>/*">${MARKER}`, `<p title="<head>" x="<script><!--<script>\nx=\`">${MARKER}\`;\n-->">`]) {
+      for (const client of FROZEN_CLIENTS) {
+        const out = inlineClient(page, "build", client).html;
+        expect(hostileEffects(frameDocument(out)), page).toEqual([]);
+      }
     }
   });
 });

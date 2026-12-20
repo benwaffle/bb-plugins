@@ -3,7 +3,7 @@ import { frozenClientSource, frozenJson, liveClientSource, type FrozenEvent } fr
 import { START_OF_FEED, type FeedCursor, type FeedEvent } from "./feed.js";
 import { hashKey, keyMatches, mintKey } from "./keys.js";
 import { controlFrame, eventFrame, openSseStream, type SseStream } from "./sse.js";
-import type { InlinedPages } from "./pages.js";
+import type { InlinedPages, PageNote } from "./pages.js";
 
 /** Events a newly connected page can replay; older events are summarized. */
 export const REPLAY_MAX_EVENTS = 10_000;
@@ -50,9 +50,9 @@ export interface HostOps {
   init(
     record: RunRecord,
     args: { reset: boolean; client: string },
-  ): Promise<{ created: boolean; lines: number; pages: string[] }>;
+  ): Promise<{ created: boolean; lines: number } & InlinedPages>;
   append(record: RunRecord, lines: string[]): Promise<void>;
-  writeClient(record: RunRecord, client: string): Promise<void>;
+  writeClient(record: RunRecord, client: string): Promise<InlinedPages>;
   inlinePages(record: RunRecord): Promise<{ client: boolean } & InlinedPages>;
   read(record: RunRecord, args: { cursor: FeedCursor; skipThrough: number; maxEvents: number }): Promise<FeedRead>;
   watch(record: RunRecord, args: { watchId: string; cursor: FeedCursor }): Promise<void>;
@@ -160,7 +160,7 @@ export class LiveFeeds {
     this.closeFeed(args.thread, args.run, "revoked");
     this.clearRevokeTimer(args.thread, args.run);
     const result = await this.options.host.init(record, { reset: args.reset, client });
-    return { record, created: result.created, lines: result.lines, pages: result.pages, previous: existing ?? null };
+    return { record, created: result.created, lines: result.lines, pages: result.pages, notes: result.notes, previous: existing ?? null };
   }
 
   /** Inline the run's client, live or frozen, into the pages in live/ that include it. */
@@ -190,12 +190,12 @@ export class LiveFeeds {
    * Revoke a run's key, replace its client with a frozen copy of its events,
    * and close every page connected to it.
    */
-  async revoke(thread: string, run: string, reason: string): Promise<boolean> {
+  async revoke(thread: string, run: string, reason: string): Promise<{ notes: PageNote[] } | null> {
     const record = await this.options.store.get(thread, run);
     this.clearRevokeTimer(thread, run);
     if (record === undefined || record.revokedAt !== null) {
       this.closeFeed(thread, run, "revoked");
-      return false;
+      return null;
     }
     const revoked: RunRecord = { ...record, keyHash: null, revokedAt: this.now() };
     await this.options.store.put(revoked);
@@ -203,11 +203,13 @@ export class LiveFeeds {
     try {
       const { events } = await this.readAll(record);
       const frozen = trimFrozen(events.map(toFrozen));
-      await this.options.host.writeClient(record, frozenClientSource(run, frozen, frozen[0]?.id ?? 0));
+      const { notes } = await this.options.host.writeClient(record, frozenClientSource(run, frozen, frozen[0]?.id ?? 0));
+      for (const { page, note } of notes) this.options.log.warn(`live-feed: froze run ${run} (${reason}), but ${page}: ${note}`);
+      return { notes };
     } catch (error) {
       this.options.log.warn(`live-feed: could not freeze run ${run} (${reason}): ${message(error)}`);
+      return { notes: [] };
     }
-    return true;
   }
 
   async revokeThread(thread: string, reason: string): Promise<void> {
