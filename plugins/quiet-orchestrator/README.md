@@ -71,10 +71,36 @@ tells agents when and how to send messages, and lists every command.
 - It shows your last 100 messages and the last 300 entries.
 - A running agent session does not pick up quiet mode until it restarts; see
   above.
-- The plugin finds bb's timeline column by the `data-scroll-attached`,
-  `data-page-scroll-viewport`, `data-scroll-footer`, and `data-split-pane-id`
-  attributes. A bb release that renames them breaks the clean view (the bar
-  still shows, and bb's timeline stays visible), not the thread.
+- The feed depends on bb's page structure, which is not a plugin API; see
+  below.
+
+### The DOM hooks the feed depends on
+
+No plugin slot can hide timeline rows or draw inside the timeline, so the
+feed reaches into bb's thread pane. These hooks are internal to bb and can
+change in any release without notice:
+
+| Hook | Used for |
+| --- | --- |
+| `[data-split-pane-id]` (or `[data-secondary-panel-layout-main]`) | Finding the pane that holds the header row, to mark it. |
+| `[data-page-scroll-viewport]` | Its parent is the box the feed layer is placed in. |
+| `[data-scroll-attached]` | bb's text column: the feed lines up with it, and the one CSS rule hides its children. |
+| `[data-scroll-footer]` | bb's composer footer: the feed layer stops at its top edge. |
+| The `dark` class or `data-theme="dark"` on the root element, else its `color-scheme` | The colour scheme of html message frames. |
+| The `thread-scrollbar` class | The feed's scrollbar matches bb's. |
+
+The feed is drawn, and bb's timeline hidden, only while the pane, the
+viewport, the column and the footer are all found. If a bb release renames
+one of them, the bar still shows and bb's normal timeline stays visible; the
+pane does not go blank and the composer is not covered. A change that keeps
+the names but moves the elements, for example moving the composer out of
+the stage or putting the timeline rows in a wrapper inside the column, could
+still misplace the feed or leave the timeline showing beneath it. Nothing
+in bb tests these hooks for plugins, so check the clean view after each bb
+update.
+
+The feed scrolls in its own layer rather than in bb's scroll viewport,
+because bb's scroll keeper pins that viewport to its own content.
 
 ### What would make this simpler in bb
 

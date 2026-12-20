@@ -165,16 +165,21 @@ interface LayerBox {
   width: number;
 }
 
-/** Where the feed layer goes in the stage: over bb's column, down to the top of the composer. */
+/**
+ * Where the feed layer goes in the stage: over bb's column, down to the top of
+ * the composer. Null until all three parts are found, so the feed is never
+ * drawn over the composer or into a pane it cannot line up with.
+ */
 function useLayerBox({ stage, column, footer }: PaneParts): LayerBox | null {
   const [box, setBox] = useState<LayerBox | null>(null);
   useEffect(() => {
-    if (stage === null || column === null) return;
+    setBox(null);
+    if (stage === null || column === null || footer === null) return;
     const measure = () => {
       const stageRect = stage.getBoundingClientRect();
       const columnRect = column.getBoundingClientRect();
       const next = {
-        bottom: Math.round(footer?.getBoundingClientRect().height ?? 0),
+        bottom: Math.round(footer.getBoundingClientRect().height),
         left: Math.round(columnRect.left - stageRect.left),
         width: Math.round(columnRect.width),
       };
@@ -184,7 +189,7 @@ function useLayerBox({ stage, column, footer }: PaneParts): LayerBox | null {
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [stage, column, footer]) if (element !== null) observer.observe(element);
+    for (const element of [stage, column, footer]) observer.observe(element);
     return () => observer.disconnect();
   }, [stage, column, footer]);
   return box;
@@ -207,11 +212,14 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
   useEffect(() => {
     if (!working) refresh();
   }, [working, refresh]);
+  // bb's timeline is hidden only while the feed is drawn in its place; when a
+  // pane part is missing the pane keeps bb's timeline instead of going blank.
+  const drawFeed = !reveal && stage !== null && box !== null;
   useEffect(() => {
     if (pane === null || !quiet) return;
-    pane.setAttribute(PANE_ATTRIBUTE, reveal ? "activity" : "feed");
+    pane.setAttribute(PANE_ATTRIBUTE, drawFeed ? "feed" : "activity");
     return () => pane.removeAttribute(PANE_ATTRIBUTE);
-  }, [pane, quiet, reveal]);
+  }, [pane, quiet, drawFeed]);
 
   if (feed === null || !quiet) return null;
   const toggle = () => {
@@ -235,7 +243,7 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
       >
         {reveal ? "Hide activity" : "Show activity"}
       </button>
-      {!reveal && stage !== null && box !== null
+      {drawFeed
         ? createPortal(
             // The portal renders outside this slot's plugin root, so it carries the
             // plugin's scope attribute itself for the plugin's CSS to apply.
@@ -255,34 +263,76 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
 
 /** Pixels from the end within which the feed keeps following new messages. */
 const FOLLOW_PX = 80;
+/** How long after the reader's wheel, touch, key, or pointer input a scroll counts as theirs. */
+const INPUT_WINDOW_MS = 1000;
+/** Height of the fade at the feed's top and bottom edges, so a message cut by the edge fades out instead of being sliced. */
+const FADE_PX = 16;
+const FEED_MASK = `linear-gradient(to bottom, transparent 0, black ${FADE_PX}px, black calc(100% - ${FADE_PX}px), transparent 100%)`;
+const ENTRY_ATTRIBUTE = "data-quiet-orchestrator-entry";
+
+/**
+ * Where the feed scrolls to show the newest message: the end, unless the
+ * newest message is taller than the view, in which case its top, so it reads
+ * from its first line.
+ */
+export function newestScrollTop({ scrollHeight, clientHeight, newestTop }: { scrollHeight: number; clientHeight: number; newestTop: number | null }): number {
+  const end = Math.max(0, scrollHeight - clientHeight);
+  if (newestTop === null) return end;
+  return Math.max(0, Math.min(end, newestTop - FADE_PX));
+}
 
 export function FeedView({ feed, rpc, working, column }: { feed: Feed; rpc: Rpc; working: boolean; column: { left: number; width: number } | null }) {
   const count = feed.entries.length;
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  // Follow new messages and late growth, such as an html frame reporting its
-  // height, while the reader is at the end; leave them be once they scroll up.
+  // Show the newest message, and keep showing it through late growth such as
+  // an html frame reporting its height, while the reader has not scrolled up.
   useEffect(() => {
     const element = scroller.current;
     const inner = content.current;
     if (element === null || inner === null) return;
     const follow = () => {
-      if (following.current) element.scrollTop = element.scrollHeight;
+      if (!following.current) return;
+      const entries = inner.querySelectorAll<HTMLElement>(`[${ENTRY_ATTRIBUTE}]`);
+      const newest = entries.length === 0 ? null : entries[entries.length - 1];
+      const newestTop = newest == null ? null : newest.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+      element.scrollTop = newestScrollTop({ scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, newestTop });
     };
     follow();
     const observer = new ResizeObserver(follow);
     observer.observe(inner);
+    observer.observe(element);
     return () => observer.disconnect();
   }, [count, working]);
+  // Only the reader stops the follow. A scroll event can report a position
+  // read after content grew but before the follow caught up, so a scroll the
+  // reader did not start never turns following off.
+  const lastInput = useRef(Number.NEGATIVE_INFINITY);
+  const onInput = () => {
+    lastInput.current = performance.now();
+  };
   const onScroll = () => {
     const element = scroller.current;
-    if (element !== null) following.current = element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_PX;
+    if (element === null) return;
+    if (element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_PX) following.current = true;
+    else if (performance.now() - lastInput.current < INPUT_WINDOW_MS) following.current = false;
   };
+  // Lines up with bb's column; the bottom padding keeps the last message clear
+  // of the composer's edge and of the fade.
   const columnStyle: CSSProperties = column === null ? {} : { marginLeft: column.left, width: column.width };
   return (
-    <div ref={scroller} onScroll={onScroll} className="thread-scrollbar h-full overflow-x-hidden overflow-y-auto">
-      <div ref={content} className="flex min-w-0 flex-col gap-5 px-4 pt-4 pb-6" style={columnStyle}>
+    <div
+      ref={scroller}
+      onScroll={onScroll}
+      onWheel={onInput}
+      onTouchMove={onInput}
+      onKeyDown={onInput}
+      onPointerDown={onInput}
+      className="thread-scrollbar h-full overflow-x-hidden overflow-y-auto"
+      style={{ maskImage: FEED_MASK, WebkitMaskImage: FEED_MASK }}
+    >
+      <div ref={content} className="flex min-w-0 flex-col gap-5 px-4 pt-5 pb-10" style={columnStyle}>
         {feed.truncated ? <p className="m-0 text-center text-xs text-muted-foreground">Older messages are not shown. Show activity to read the whole thread.</p> : null}
         {count === 0 ? (
           <p className="m-0 py-8 text-center text-sm text-muted-foreground">
@@ -290,7 +340,9 @@ export function FeedView({ feed, rpc, working, column }: { feed: Feed; rpc: Rpc;
           </p>
         ) : null}
         {feed.entries.map((entry) => (
-          <FeedItem key={entry.type === "user" ? entry.prompt.id : entry.message.id} entry={entry} rpc={rpc} />
+          <div key={entry.type === "user" ? entry.prompt.id : entry.message.id} {...{ [ENTRY_ATTRIBUTE]: "" }} className="flex min-w-0 flex-col">
+            <FeedItem entry={entry} rpc={rpc} />
+          </div>
         ))}
         {working ? <p className="m-0 text-xs text-muted-foreground">Working…</p> : null}
       </div>
@@ -305,8 +357,9 @@ function FeedItem({ entry, rpc }: { entry: FeedEntry; rpc: Rpc }) {
 
 function UserBubble({ prompt }: { prompt: UserPrompt }) {
   return (
-    <div className="ml-auto flex max-w-[85%] flex-col items-end gap-1">
-      <div className="rounded-2xl bg-muted px-4 py-2.5 text-sm whitespace-pre-wrap break-words text-foreground">
+    // The same width and surface as bb's own user message rows.
+    <div className="ml-auto flex w-fit max-w-[70%] flex-col items-end gap-1">
+      <div className="max-w-full rounded-xl border border-border-seam bg-surface-recessed px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground">
         {prompt.text}
         {prompt.attachments > 0 ? <span className="block text-xs text-muted-foreground">{prompt.attachments} attachment(s)</span> : null}
       </div>
