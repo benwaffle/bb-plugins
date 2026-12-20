@@ -35,10 +35,19 @@ export const COLUMN = `${HOME_PANEL} [data-testid="root-compose-compact-home"]`;
 export const COMPOSER = `${HOME_PANEL} form.group\\/promptbox`;
 
 /**
+ * An inline-vis page frame in a reply. It grows past the text column, and a
+ * page that sets its own `html` background to transparent shows whatever is
+ * behind the frame there.
+ */
+export const INLINE_PAGE = '[id="thread-detail-timeline-panel"] [data-inline-vis-frame]';
+
+/**
  * bb paints an opaque background on the thread's scroll area and footer.
  * Clear those so the wallpaper shows beside the text column, and paint the
- * column, its footer, and wide Markdown tables with the theme background so
- * text stays on a solid surface.
+ * column, its footer, wide Markdown tables, and inline page frames with the
+ * theme background so text stays on a solid surface. The frame's surface is
+ * on the element around the iframe, so a page's own background paints over
+ * it.
  */
 export const READING_SURFACE = `
 [id="thread-detail-timeline-panel"] .thread-scrollbar:has(> div > .mx-auto){background-color:transparent;}
@@ -48,6 +57,7 @@ export const READING_SURFACE = `
 [id="thread-detail-timeline-panel"] [data-scroll-footer] > .bg-background:has(> .mx-auto) > [data-overflow-fade]{left:50%;right:auto;width:min(760px,100%);transform:translateX(-50%);}
 [id="thread-detail-timeline-panel"] [data-markdown-preview] table,
 [id="thread-detail-timeline-panel"] [data-markdown-preview] div:has(> table){background-color:var(--background);}
+${INLINE_PAGE}{background-color:var(--background);}
 `;
 
 /**
