@@ -55,6 +55,11 @@ describe("inlineClient on hostile pages", () => {
       `${"<!--".repeat(60_000)}`,
       `<script data-bb-live="build">${"a".repeat(1_000_000)}`,
       `${'<script src="build.live.js">'.repeat(20_000)}`,
+      "<a b=x ".repeat(150_000),
+      "<a =".repeat(250_000),
+      `<svg>${"<g>".repeat(300_000)}`,
+      `<script><!--${"<script>".repeat(120_000)}`,
+      "<select>".repeat(120_000),
     ];
     for (const html of inputs) {
       const started = performance.now();

@@ -99,12 +99,32 @@ export function liveClientSource(config: LiveClientConfig): string {
 `;
 }
 
+/**
+ * `value` as JSON whose strings carry `<`, `>`, `&`, both quote characters
+ * and the JS line separators as `\u` escapes, so event data cannot end a
+ * script, open a tag, or close a quoted HTML attribute wherever the client
+ * ends up in a page.
+ */
+export function frozenJson(value: unknown): string {
+  return JSON.stringify(value).replace(JSON_STRING, (token) => `"${token.slice(1, -1).replace(UNSAFE_IN_STRING, unicodeEscape)}"`);
+}
+
+/** A JSON string token, quotes included. */
+const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
+/** Inside a JSON string, an escaped quote (`\"`, always preceded by an odd run of backslashes) or a character to escape. */
+const UNSAFE_IN_STRING = /\\"|[<>&'\u2028\u2029]/g;
+
+function unicodeEscape(match: string): string {
+  const code = match === '\\"' ? 0x22 : match.charCodeAt(0);
+  return `\\u${code.toString(16).padStart(4, "0")}`;
+}
+
 export function frozenClientSource(run: string, events: readonly FrozenEvent[], truncatedBefore: number): string {
-  return `// Written by the bb live-feed plugin when run "${run}" ended. The run's
-// events are inline; this page no longer connects anywhere.
+  return `// Written by the bb live-feed plugin when run "${run}" ended. The events
+// of the run are inline; this page no longer connects anywhere.
 (function () {
   "use strict";
-  var events = ${JSON.stringify(events).replace(/</g, "\\u003c")};
+  var events = ${frozenJson(events)};
   var truncatedBefore = ${truncatedBefore};
   ${SHARED}
   window.bbLive = {

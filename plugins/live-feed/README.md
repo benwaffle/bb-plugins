@@ -71,12 +71,18 @@ script ──append──▶ live/<run>.jsonl ──native watch──▶ host e
   the client. The host reads the client from disk, so the key never passes
   through the CLI. Every later client write (a new key, or the frozen copy
   when the run ends) rewrites those blocks in `live/*.html` too. Pages are
-  scanned in one linear pass that skips comments, declarations, quoted
-  attribute values and the content of raw-text elements (script, style,
-  textarea, title and the like), and stops once the result would pass
-  5 MiB. Pages that never mention the run are not parsed, named pipes and unreadable pages
-  are skipped one by one, and a rewritten page is written with mode 0600
-  because it holds the key. Frozen
+  scanned in one linear pass that tokenizes as an HTML parser does where it
+  matters: comments, declarations, the attribute states of start and end
+  tags, the content of script (with its escape states), style, textarea,
+  title and the other raw-text elements, and SVG and MathML content, where
+  nothing is replaced. The scan stops wherever parsers could disagree on what
+  follows, and leaves pages with a `<frameset>` alone. A parse5-based fuzz
+  test checks that every block lands where a parser reads a script. Frozen
+  clients also escape `<`, `>`, `&` and both quotes in event data, so even a
+  misplaced block cannot add markup or close an attribute. The scan stops
+  once the result would pass 5 MiB. Pages that never mention the run are not
+  parsed, named pipes and unreadable pages are skipped one by one, and a
+  rewritten page is written with mode 0600 because it holds the key. Frozen
   clients keep the newest 4 MiB of events so an inlined page stays under
   inline-vis's 5 MiB limit.
 - **End of a run.** A line whose object has `"done": true` ends the stream.
