@@ -81,7 +81,7 @@
     "@radix-ui/react-tooltip": "^1.4.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
     "bb-app": "0.52.0",
