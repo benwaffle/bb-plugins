@@ -118,14 +118,31 @@ export const feedSchema = z
     entries: z.array(feedEntrySchema),
     /** Older entries left out of `entries`. */
     truncated: z.boolean(),
+    /**
+     * Ids of the recent user-role messages the feed leaves out because the
+     * user did not type them (another thread, an agent, or bb sent them), so
+     * the app can tell them from a prompt the feed has not read yet.
+     */
+    otherUserIds: z.array(z.string()),
   })
   .strict();
 export type Feed = z.infer<typeof feedSchema>;
+
+/** One line on what the agent in a quiet thread is doing. */
+export const activitySchema = z
+  .object({
+    /** tool: a work item in flight. reply: the agent's latest reply line. workers: the thread is idle, waiting on running child threads. */
+    kind: z.enum(["tool", "reply", "workers"]),
+    text: z.string().min(1),
+  })
+  .strict();
+export type Activity = z.infer<typeof activitySchema>;
 
 const threadTarget = z.object({ threadId: z.string().min(1) }).strict();
 
 export const rpcContract = defineRpcContract({
   feed: { input: threadTarget, output: feedSchema },
+  activity: { input: threadTarget, output: z.object({ threadId: z.string(), activity: activitySchema.nullable() }).strict() },
   quietThreads: {
     input: z.object({ threadIds: z.array(z.string().min(1)).max(500) }).strict(),
     output: z.object({ quiet: z.array(z.string()) }).strict(),

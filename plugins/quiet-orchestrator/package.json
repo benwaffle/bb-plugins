@@ -48,12 +48,14 @@
     "skills",
     "server.ts",
     "app.tsx",
+    "activity.ts",
     "channel.ts",
     "contract.ts",
     "feed.ts",
     "frame.ts",
     "instructions.ts",
     "messages.ts",
+    "pending.ts",
     "store.ts"
   ],
   "scripts": {

@@ -53,7 +53,7 @@ export function mergeFeed(prompts: readonly UserPrompt[], messages: readonly Use
 export function createPromptReader(source: FeedSource) {
   const cache = new Map<string, Map<string, UserPrompt | null>>();
 
-  async function prompts(threadId: string): Promise<{ prompts: UserPrompt[]; truncated: boolean }> {
+  async function prompts(threadId: string): Promise<{ prompts: UserPrompt[]; otherIds: string[]; truncated: boolean }> {
     const outline = await source.userOutline(threadId);
     const recent = outline.slice(-MAX_PROMPTS);
     const known = cache.get(threadId) ?? new Map<string, UserPrompt | null>();
@@ -71,7 +71,8 @@ export function createPromptReader(source: FeedSource) {
     for (const key of known.keys()) if (!wanted.has(key)) known.delete(key);
     cache.set(threadId, known);
     const result = recent.map((item) => known.get(keyOf(item)) ?? null).filter((prompt) => prompt !== null);
-    return { prompts: result, truncated: outline.length > recent.length };
+    const otherIds = recent.filter((item) => known.get(keyOf(item)) === null).map((item) => item.id);
+    return { prompts: result, otherIds, truncated: outline.length > recent.length };
   }
 
   return {

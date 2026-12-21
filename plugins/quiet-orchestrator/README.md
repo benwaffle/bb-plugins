@@ -65,6 +65,27 @@ messages, and lists every command.
   messages you sent; messages from other threads, the system, or agents are
   left out. **Show activity** removes the mark, so bb's timeline is
   untouched.
+- A message you send shows in the feed as soon as bb draws it, busy agent or
+  not. The app reads bb's live conversation outline, which has bb's
+  optimistic row from the moment you press send, and draws it before the
+  server feed has the stored row. When bb swaps in the stored row and the
+  server feed then returns it, the same bubble stays in place under the same
+  key. A stored row that bb did not draw optimistically first (another
+  thread's message, a notice from bb) waits for the server feed, which knows
+  who sent it, so it never flashes as yours. A message queued behind a
+  running turn shows in bb's queued card above the composer, which the feed
+  does not cover, and enters the feed when it is sent.
+- While the agent works, the bottom of the feed shows a pulsing dot and one
+  line in bb's shining "Working" style saying what it is doing: the work item
+  in flight (a command's description, else its command; a file read; a
+  search; a tool's label), else the agent's latest reply line. While the
+  thread is idle but its workers (child threads) run, it says "Waiting on N
+  workers" and names up to three. The server reads the thread's newest
+  events when bb reports new ones (at most once a second) and when the
+  thread or one of its workers starts or stops, and pushes the line only when
+  it changes. It shows only what **Show activity** shows. Under reduced
+  motion the dot and the shine stay still. Claude Code sends a command's
+  description only with its `commandDescriptionsEnabled` setting on.
 
 ## Limits
 
@@ -91,6 +112,8 @@ change in any release without notice:
 | `[data-scroll-footer]` | bb's composer footer: the feed layer stops at its top edge. |
 | The `dark` class or `data-theme="dark"` on the root element, else its `color-scheme` | The colour scheme of html message frames. |
 | The `thread-scrollbar` class | The feed's scrollbar matches bb's. |
+| The `bb-motion-shine` class | The working line shines like bb's own "Working..." row; without it the line is plain text and the dot still pulses. |
+| Row ids starting `optimistic-user-` in the conversation outline | Telling a message bb drew the moment you sent it from a stored row of unknown sender. Without them a sent message shows when the server feed returns it, a few hundred milliseconds later. |
 
 The feed is drawn, and bb's timeline hidden, only while the pane, the
 viewport, the column and the footer are all found. If a bb release renames

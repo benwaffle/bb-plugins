@@ -3,7 +3,7 @@ import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, newestScrollTop } from "./app.js";
+import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, WorkingLine, newestScrollTop, workingText } from "./app.js";
 import type { Feed, UserMessage, rpcContract } from "./contract.js";
 
 afterEach(cleanup);
@@ -16,7 +16,7 @@ function Card({ message }: { message: UserMessage }) {
 const DECISION: UserMessage = { id: "qm_1", threadId: "thr_1", createdAt: 0, kind: "decision", text: "Which **branch**?", options: ["main", "release"], answer: null };
 
 function feed(quiet: boolean): Feed {
-  return { threadId: "thr_1", quiet, entries: [], truncated: false };
+  return { threadId: "thr_1", quiet, entries: [], truncated: false, otherUserIds: [] };
 }
 
 describe("MessageCard", () => {
@@ -109,6 +109,28 @@ describe("PANE_CSS", () => {
   });
 });
 
+describe("working line", () => {
+  it("says what the agent is doing while it works, and only that it works when nothing is known", () => {
+    expect(workingText(true, { kind: "tool", text: "Waiting through step 3 of 20" })).toBe("Waiting through step 3 of 20");
+    expect(workingText(true, { kind: "reply", text: "Next I run the tests." })).toBe("Next I run the tests.");
+    expect(workingText(true, null)).toBe("Working…");
+  });
+
+  it("shows waiting workers while idle and nothing otherwise", () => {
+    expect(workingText(false, { kind: "workers", text: "Waiting on 2 workers: web, api" })).toBe("Waiting on 2 workers: web, api");
+    expect(workingText(false, { kind: "tool", text: "stale" })).toBeNull();
+    expect(workingText(false, null)).toBeNull();
+  });
+
+  it("draws one truncated line with bb's shine and a pulsing dot", () => {
+    const view = renderSlot({ component: WorkingLine }, { working: true, activity: { kind: "tool", text: "Running the tests" } });
+    const label = view.getByText("Running the tests");
+    expect(label.className).toContain("bb-motion-shine");
+    expect(label.className).toContain("truncate");
+    expect(view.container.querySelector("[data-quiet-orchestrator-pulse]")).not.toBeNull();
+  });
+});
+
 describe("newestScrollTop", () => {
   it("scrolls to the end when the newest message fits in the view", () => {
     expect(newestScrollTop({ scrollHeight: 2000, clientHeight: 700, newestTop: 1800 })).toBe(1300);
@@ -141,7 +163,7 @@ describe("FeedView", () => {
     const message: UserMessage = { id: "qm_1", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "Done." };
     function TestFeed() {
       const rpc = useRpc<typeof rpcContract>();
-      return <FeedView feed={{ threadId: "thr_1", quiet: true, entries: [{ type: "message", message }], truncated: false }} rpc={rpc} working={false} column={null} />;
+      return <FeedView entries={[{ type: "message", message, key: message.id, pending: false }]} truncated={false} rpc={rpc} working={false} activity={null} column={null} />;
     }
     const view = renderSlot({ component: TestFeed }, {});
     const scroller = view.container.querySelector<HTMLElement>(".thread-scrollbar");
