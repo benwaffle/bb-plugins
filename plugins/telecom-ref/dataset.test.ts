@@ -10,7 +10,7 @@ import { validateDataset } from "./validate";
  */
 function fixture(): RawDataset {
   return {
-    meta: { release: 18, built: "2026-10-22", counts: {}, specVersions: {}, sources: [], inScopeApps: [], notice: "" },
+    meta: { release: 18, built: "2026-10-22", counts: {}, specVersions: {}, sources: [], inScopeApps: [], notice: "", sbi: { repository: "", release: "REL-19", commit: "" } },
     apps: [
       {
         id: "diam.app/16777251",

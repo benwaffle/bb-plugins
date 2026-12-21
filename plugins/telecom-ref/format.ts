@@ -290,14 +290,14 @@ export function formatHit(hit: SearchHit, dataset: Dataset): string {
  * `detail`, every row (not the first API_ROW_LIMIT) with its operationId, bodies, and success codes,
  * and each stage-2 operation with its mapping and stage-3 clause.
  */
-export function serviceApiLines(entity: ServiceEntity, detail: boolean, components: Components): string[] {
+export function serviceApiLines(entity: ServiceEntity, detail: boolean, components: Components, release: string): string[] {
   const lines: string[] = [];
   if (entity.apis.length === 0) {
     if (entity.apiNote) lines.push(`HTTP API: none (${entity.apiNote}).`);
     return lines;
   }
   for (const api of entity.apis) {
-    const source = [api.file, api.apiVersion ? `API version ${api.apiVersion}` : null, specLabel(api.spec), api.annex ? `annex ${api.annex}` : null]
+    const source = [`5G_APIs ${release} ${api.file}`, api.apiVersion ? `API version ${api.apiVersion}` : null, specLabel(api.spec), api.annex ? `annex ${api.annex}` : null]
       .filter(Boolean)
       .join(", ");
     lines.push("", `API ${api.name ?? api.file}${api.version ? ` ${api.version}` : ""}: ${api.baseUri} (${source})`);
@@ -382,7 +382,7 @@ export function formatEntity(entity: Entity, dataset: Dataset, pluginId: string,
       });
       const more = entity.operations.length - shown.length;
       if (shown.length > 0) lines.push(`Operations: ${shown.join("; ")}${more > 0 ? `; … ${more} more` : ""}`);
-      lines.push(...serviceApiLines(entity, options.detail ?? false, dataset.components));
+      lines.push(...serviceApiLines(entity, options.detail ?? false, dataset.components, dataset.meta.sbi.release));
       section("Producer", [entity.producer]);
       section("Consumers", entity.consumers);
       section("Reference points", entity.interfaces);

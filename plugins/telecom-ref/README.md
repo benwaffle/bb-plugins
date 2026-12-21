@@ -1,10 +1,11 @@
 # Telecom reference
 
-A searchable 3GPP Release 18 reference inside bb: Diameter applications,
+A searchable 3GPP reference inside bb: Release 18 Diameter applications,
 commands, and AVPs, GTPv2-C, GTPv1-C, and GTPv1-U messages, IEs, cause
 values, and extension headers, PFCP messages, IEs, and cause values, EPC,
 CUPS, IMS, and 5GC reference points,
-network functions, 5GC SBI services with their HTTP APIs, and protocols, all cross-linked. An AVP page links to the commands that carry it, the grouped
+network functions, and protocols, 5GC SBI services with their Release 19
+HTTP APIs, and the full 3GPP 5G API docs, all cross-linked. An AVP page links to the commands that carry it, the grouped
 AVPs that contain it, its applications, their interfaces, and the network
 functions at each end. Every entry cites the spec clause that defines it.
 
@@ -59,15 +60,14 @@ bb plugin install path:. --plugin telecom-ref
 - The command palette (Mod+Shift+P) has **Telecom reference: search…**
   (default shortcut Mod+Alt+K) and **Telecom reference: look up selected
   text**.
-- **5G API docs** (on the search page, the sidebar, the palette, and each
-  SBI service page with an API) opens the full 3GPP 5G Core OpenAPI docs: all 472 specs
+- **5G API docs** (on the search page, the sidebar, and the palette) opens
+  the full 3GPP 5G Core OpenAPI docs: all 472 specs
   of the 3GPP forge `5G_APIs` repository at release REL-19, grouped by
   network function, each one browsable in the [Scalar](https://github.com/scalar/scalar)
-  API reference with a filterable table of its routes. A service page's
-  **Open full API docs** opens the index from the HTTP API header, and the
-  spec of each of its APIs from that API's row. These docs are REL-19; the
-  rest of the reference, the HTTP API tables of the service pages included,
-  and `telecom_ref_lookup` are Rel-18. Each spec and operation has its own
+  API reference with a filterable table of its routes. A service page
+  lists what the OpenAPI files do not say, its producer, consumers, and
+  stage-2 operations, and links each of its APIs to its spec there and each
+  mapped stage-2 operation to its operation. Each spec and operation has its own
   page, as `/plugins/telecom-ref/ref/api-docs/TS29502_Nsmf_PDUSession/tag/sm-contexts-collection/POST/sm-contexts`.
 - Agents get the `telecom_ref_lookup` tool and the `bb telecom-ref` CLI; see
   [skills/telecom-ref/SKILL.md](skills/telecom-ref/SKILL.md).
@@ -84,7 +84,7 @@ bb plugin install path:. --plugin telecom-ref
 | GTPv2-C | TS 29.274 V18.8.0, Sv messages TS 29.280 V18.0.0 | All message types with reply pairing, interfaces, and IE tables (presence, instance, grouped IEs); all IE types; all cause values; the header |
 | GTPv1-C | TS 29.060 V18.0.0 | All GTP-C message types with IE tables; all IE types, cause values, and extension headers; the header |
 | GTPv1-U | TS 29.281 V18.4.0 | All message types with IE tables, IE types, and extension headers; the header; UDP port 2152 and the interfaces of §1 |
-| SBI service APIs | The OpenAPI files in the zips of TS 29.502 to TS 29.675 and TS 32.291 at the versions cited, TS 29.122 for the NEF northbound APIs | 115 of 119 services: 120 APIs, 528 resources, 885 HTTP operations with operationId, summary, query, header, and path parameters (1,855), every declared response status (11,974) with its body and headers, request bodies, custom operations, and callbacks, plus 3,159 schemas from the same files with attributes, types, required, enums, and limits; 268 of 411 stage-2 operations mapped to a method and path |
+| SBI service APIs | The OpenAPI files of the 3GPP forge repository `all/5G_APIs` at release REL-19, commit `e4979d6e1d0d181b5a97cc4732855128a1772e64`, the files the API docs show | 117 of 119 services: 122 APIs, 545 resources, 919 HTTP operations with operationId, summary, query, header, and path parameters (1,871), every declared response status (12,108) with its body and headers, request bodies, custom operations, and callbacks, plus 3,410 schemas from the same files with attributes, types, required, enums, and limits; 268 of 411 stage-2 operations mapped to a method and path |
 | PFCP | TS 29.244 V18.10.0 | All message types (Table 7.3-1) with reply pairing, reference points, and IE tables (§7.4, §7.5: presence, applicability on Sxa, Sxb, Sxc, N4, N4mb, grouped IEs); all IE types (Table 8.1.2-1); all cause values (§8.2.1); the header (§7.2.2) |
 
 Every AVP that the in-scope applications carry, directly or inside a grouped
@@ -115,22 +115,28 @@ points are the Applicability columns of Table 7.3-1; an IE row's are the
 Appl. columns of its table. N4mb and the MB-UPF come from TS 23.247.
 Condition text and IE octet layouts are not included.
 
-SBI APIs come from the OpenAPI files each stage-3 spec ships in its 3GPP
-archive zip, at the version the reference cites for that spec (the 3GPP
-forge repository `all/5G_APIs` at tag `TSG113-Rel18` holds the same files
-and is what the spot check compares against). An API's spec clause comes
-from the spec's API table, its "<service> Service API" clause, or
-`data/curated/openapi.yaml`, which also ties the NEF northbound services of
-TS 29.522 to their files with quotes from the spec. A stage-2 operation maps
-to a method and path only where the stage-3 clause of that operation names
-the resource, the custom operation, the URI, or the callback; the rest are
-listed as not mapped rather than guessed. Most unmapped operations (78) are
-NEF northbound services, which TS 29.522 describes by procedure rather than
-operation by operation. Four services have no API: Nmfaf_ContextManagement
-and Nnef_TrafficInfluence (no OpenAPI file in their stage-3 spec) and
-Nnwdaf_MLModelInfo and Nnwdaf_MLModelTrainingInfo (no stage-3 spec). Schemas are
-described from the OpenAPI files only: the stage-3 prose around them is not
-included, and descriptions are the files' own first sentence. The SBI protocol entry explains the HTTP/2 conventions, each with
+SBI APIs come from the OpenAPI files of the 3GPP forge repository
+`all/5G_APIs` at release REL-19, at the commit `api-docs/specs.jsonl.br` is
+built from (`meta.sbi` records it), so the lookup data and the API docs page
+describe the same files; `api-docs.test.ts` fails when the two disagree on an
+API's operations, operationIds, tags, or version, or on where a schema is
+defined. The stage-2 service operations, producers, and consumers are Rel-18
+(TS 23.502 and the other stage-2 specs), as are the stage-3 clauses the
+service and operation entries cite. What the OpenAPI files do not say is in
+`data/curated/sbi.yaml`: which files implement each service, each API's
+stage-3 clause and annex, which methods are custom operations, the
+notifications a stage-3 spec lists but the files do not declare, and which
+method and path each stage-2 operation uses. Those mappings were read from
+the Rel-18 stage-3 specs: a stage-2 operation maps to a method and path only
+where its stage-3 clause names the resource, the custom operation, the URI,
+or the callback, and every one is still in the REL-19 files. The rest are
+listed as not mapped rather than guessed, as are the operations REL-19 adds.
+Most unmapped operations (99) are NEF northbound services, which TS 29.522
+describes by procedure rather than operation by operation. Two services have
+no API: Nnwdaf_MLModelInfo and Nnwdaf_MLModelTrainingInfo (no stage-3 spec).
+Schemas are described from the OpenAPI files only: the stage-3 prose around
+them is not included, and descriptions are the files' own first sentence.
+The SBI protocol entry explains the HTTP/2 conventions, each with
 the TS 29.500, TS 29.501, TS 29.510, TS 29.573, or TS 33.501 clause it
 summarizes.
 
@@ -151,9 +157,12 @@ npm run data            # uv run data/build.py
 the committed JSON. TS 29.244 is a .docx, so this works without `textutil`.
 
 `uv run data/build.py --only sbi` rebuilds only the SBI service APIs, their
-operation mappings, and the protocol entries on top of the committed JSON.
-It reads the Word 97 stage-3 specs itself (`data/specdoc.py`), so it also
-works without `textutil`. The mapping rules are in `data/sbi.py`.
+operation mappings, and the protocol entries on top of the committed JSON,
+from the `5G_APIs` checkout `tools/api-docs/build.sh` leaves in
+`tools/api-docs/.cache/` (`--forge` names another). It downloads nothing, and
+stops when the checkout is not at the commit `api-docs/specs.jsonl.br` is
+built from, so run `build.sh` first when moving to another release or
+commit. The extraction is in `data/sbi.py`.
 
 `data/build.py` downloads the IANA registries, the RFCs, and the Rel-18 spec
 archives into `data/.cache/` (ignored by git), the GTP specs from the
@@ -204,7 +213,9 @@ tools/api-docs/build.sh --branch REL-20  # another 5G_APIs branch
 It clones `5G_APIs` into `tools/api-docs/.cache/`, bundles each spec,
 repairs the YAML defects some upstream files have (`normalize.mjs`), and
 writes `specs.jsonl.br`, `scalar.js`, and `THIRD_PARTY.txt` (`emit.mjs`).
-Another branch also needs `API_DOCS_RELEASE` in `api-docs.ts` updated.
+Another branch also needs `API_DOCS_RELEASE` in `api-docs.ts` updated. Then
+`uv run data/build.py --only sbi` rebuilds the SBI lookup data from the same
+checkout, so the two stay on one release and commit.
 
 ## Diagrams
 

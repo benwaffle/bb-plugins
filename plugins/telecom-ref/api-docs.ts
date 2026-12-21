@@ -116,6 +116,15 @@ export function apiDocsSubPath(spec?: string | null, anchor?: string | null): st
   return anchor ? `${API_DOCS_PREFIX}/${spec}/${anchor}` : `${API_DOCS_PREFIX}/${spec}`;
 }
 
+/**
+ * The viewer's anchor for an operation, as Scalar writes it and `anchorFor` in
+ * api-docs/chrome.js builds it: `tag/<tag slug>/<METHOD><path>`.
+ */
+export function apiDocsAnchor(tag: string, method: string, path: string): string {
+  const slug = tag.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+  return `tag/${slug}/${method.toUpperCase()}${path}`;
+}
+
 /** The spec an SBI API's OpenAPI file is bundled as: `TS29502_Nsmf_PDUSession.yaml` is `TS29502_Nsmf_PDUSession`. */
 export function apiDocsSpecName(file: string): string {
   return file.replace(/\.ya?ml$/i, "");

@@ -1,0 +1,4305 @@
+# What the OpenAPI files do not say about each SBI service (data/sbi.py): which files of the
+# 3GPP forge repository all/5G_APIs implement it, the stage-3 clause and annex of each API, which
+# methods are custom operations (TS 29.501 §4.4.1), the notifications its stage-3 spec lists that
+# the files do not declare as callbacks, and which method and path each stage-2 operation uses,
+# with the stage-3 clause that says so.
+#
+# The mappings were read from the Rel-18 stage-3 specs' text (their operation clauses, resource
+# and custom operation tables, and API tables) and kept where the method and path are still in the
+# release api-docs/ is built from; `stage3` cites the Rel-18 clause the mapping was read from. A
+# stage-2 operation with no entry is not mapped. `via` names the service whose operation carries it.
+# The build fails when an entry names a file, an operation, or a callback the release lacks.
+N5g-eir_EquipmentIdentityCheck:
+  apis:
+  - file: TS29511_N5g-eir_EquipmentIdentityCheck.yaml
+    clause: '6.1'
+    annex: A.2
+Nadrf_DataManagement:
+  apis:
+  - file: TS29575_Nadrf_DataManagement.yaml
+    clause: '4.2'
+    annex: A.2
+  operations:
+    StorageRequest:
+      http:
+      - api: nadrf-datamanagement
+        method: POST
+        path: /data-store-records
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.2.2.2
+    StorageSubscriptionRequest:
+      http:
+      - api: nadrf-datamanagement
+        method: POST
+        path: /request-storage-sub
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.2.2.3
+    StorageSubscriptionRemoval:
+      http:
+      - api: nadrf-datamanagement
+        method: POST
+        path: /request-storage-sub-removal
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.2.2.4
+    RetrievalRequest:
+      http:
+      - api: nadrf-datamanagement
+        method: GET
+        path: /data-store-records
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.2.2.5
+    RetrievalSubscribe:
+      http:
+      - api: nadrf-datamanagement
+        method: POST
+        path: /data-retrieval-subscriptions
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.2.2.6
+    RetrievalUnsubscribe:
+      http:
+      - api: nadrf-datamanagement
+        method: DELETE
+        path: /data-retrieval-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.2.2.7
+    RetrievalNotify:
+      http:
+      - api: nadrf-datamanagement
+        method: POST
+        path: '{$request.body#/notificationURI}'
+        callback: true
+      - api: nadrf-datamanagement
+        method: POST
+        path: '{$request.body#/delNotifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.2.2.8
+Nadrf_MLModelManagement:
+  apis:
+  - file: TS29575_Nadrf_MLModelManagement.yaml
+    clause: '4.3'
+    annex: A.3
+  operations:
+    StorageRequest:
+      http:
+      - api: nadrf-mlmodelmanagement
+        method: POST
+        path: /mlmodel-store-records
+      - api: nadrf-mlmodelmanagement
+        method: PUT
+        path: /mlmodel-store-records/{storeTransId}
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.3.2.2
+    Delete:
+      http:
+      - api: nadrf-mlmodelmanagement
+        method: DELETE
+        path: /mlmodel-store-records/{storeTransId}
+      - api: nadrf-mlmodelmanagement
+        method: POST
+        path: /remove-stored-mlmodel
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.3.2.4
+    RetrievalRequest:
+      http:
+      - api: nadrf-mlmodelmanagement
+        method: GET
+        path: /mlmodel-store-records
+      stage3:
+        doc: TS 29.575
+        version: 18.11.0
+        clause: 4.3.2.3
+Naf_EventExposure:
+  apis:
+  - file: TS29517_Naf_EventExposure.yaml
+    clause: '5'
+    notifications:
+    - name: Application Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: naf-eventexposure
+        method: POST
+        path: /subscriptions
+      - api: naf-eventexposure
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.517
+        version: 18.11.0
+        clause: 4.2.2
+    Unsubscribe:
+      http:
+      - api: naf-eventexposure
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.517
+        version: 18.11.0
+        clause: 4.2.3
+    Notify:
+      http:
+      - api: naf-eventexposure
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.517
+        version: 18.11.0
+        clause: 4.2.4
+Namf_Communication:
+  apis:
+  - file: TS29518_Namf_Communication.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /ue-contexts/{ueContextId}/release: release
+      POST /ue-contexts/{ueContextId}/assign-ebi: assign-ebi
+      POST /ue-contexts/{ueContextId}/transfer: transfer
+      POST /ue-contexts/{ueContextId}/transfer-update: transfer-update
+      POST /ue-contexts/{ueContextId}/relocate: relocate
+      POST /ue-contexts/{ueContextId}/cancel-relocate: cancel-relocate
+      POST /non-ue-n2-messages/transfer: transfer
+    notifications:
+    - name: AMF Status Change Notification
+      method: POST
+      uri: '{amfStatusUri}'
+      custom: null
+    - name: Non UE N2 Information Notification
+      method: POST
+      uri: '{n2NotifyCallbackUri}'
+      custom: null
+    - name: N1 Message Notification
+      method: POST
+      uri: '{n1NotifyCallbackUri}'
+      custom: null
+    - name: UE Specific N2 Information Notification
+      method: POST
+      uri: '{n2NotifyCallbackUri}'
+      custom: null
+    - name: N1N2 Transfer Failure Notification
+      method: POST
+      uri: '{n1n2FailureTxfNotifURI}'
+      custom: null
+  operations:
+    UEContextTransfer:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /ue-contexts/{ueContextId}/transfer
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.2.1
+    RegistrationStatusUpdate:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /ue-contexts/{ueContextId}/transfer-update
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.2.2
+    N1MessageNotify:
+      http:
+      - api: namf-comm
+        method: POST
+        path: '{$request.body#/n1NotifyCallbackUri}'
+        callback: true
+      - api: namf-comm
+        method: POST
+        path: '{$request.body#/n2NotifyCallbackUri}'
+        callback: true
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.3.5
+    N1N2MessageSubscribe:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /ue-contexts/{ueContextId}/n1-n2-messages/subscriptions
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.3.3
+    N1N2MessageUnSubscribe:
+      http:
+      - api: namf-comm
+        method: DELETE
+        path: /ue-contexts/{ueContextId}/n1-n2-messages/subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.3.4
+    N2InfoNotify:
+      http:
+      - api: namf-comm
+        method: POST
+        path: '{$request.body#/n2NotifyUri}'
+        callback: true
+      - api: namf-comm
+        method: POST
+        path: '{$request.body#/n2NotifyCallbackUri}'
+        callback: true
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.3.6
+    CreateUEContext:
+      http:
+      - api: namf-comm
+        method: PUT
+        path: /ue-contexts/{ueContextId}
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.2.3
+    ReleaseUEContext:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /ue-contexts/{ueContextId}/release
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.2.4
+    EBIAssignment:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /ue-contexts/{ueContextId}/assign-ebi
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.6
+    AMFStatusChangeSubscribe:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /subscriptions
+      - api: namf-comm
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.5.1
+    AMFStatusChangeUnSubscribe:
+      http:
+      - api: namf-comm
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.5.2
+    AMFStatusChangeNotify:
+      http:
+      - api: namf-comm
+        method: POST
+        path: '{$request.body#/amfStatusUri}'
+        callback: true
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.5.3
+    NonUeN2InfoSubscribe:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /non-ue-n2-messages/subscriptions
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.4.2
+    NonUeN2InfoUnSubscribe:
+      http:
+      - api: namf-comm
+        method: DELETE
+        path: /non-ue-n2-messages/subscriptions/{n2NotifySubscriptionId}
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.4.3
+    NonUeN2InfoNotify:
+      http:
+      - api: namf-comm
+        method: POST
+        path: '{$request.body#/n2NotifyCallbackUri}'
+        callback: true
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.4.4
+    RelocateUEContext:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /ue-contexts/{ueContextId}/relocate
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.2.5
+    CancelRelocateUEContext:
+      http:
+      - api: namf-comm
+        method: POST
+        path: /ue-contexts/{ueContextId}/cancel-relocate
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.2.2.2.6
+Namf_EventExposure:
+  apis:
+  - file: TS29518_Namf_EventExposure.yaml
+    clause: '6.2'
+    annex: A.3
+    notifications:
+    - name: AMF Event Notification
+      method: POST
+      uri: '{eventNotifyUri}'
+      custom: null
+    - name: AMF Event Notification
+      method: POST
+      uri: '{subsChangeNotifyUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: namf-evts
+        method: POST
+        path: /subscriptions
+      - api: namf-evts
+        method: PATCH
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.3.2.2
+    UnSubscribe:
+      http:
+      - api: namf-evts
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.3.2.3
+    Notify:
+      http:
+      - api: namf-evts
+        method: POST
+        path: '{$request.body#/subscription/eventNotifyUri}'
+        callback: true
+      - api: namf-evts
+        method: POST
+        path: '{$request.body#/subscription/subsChangeNotifyUri}'
+        callback: true
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.3.2.4
+Namf_Location:
+  apis:
+  - file: TS29518_Namf_Location.yaml
+    clause: '6.4'
+    annex: A.5
+    custom:
+      POST /{ueContextId}/provide-pos-info: provide-pos-info
+      POST /{ueContextId}/provide-loc-info: provide-loc-info
+      POST /{ueContextId}/cancel-pos-info: cancel-pos-info
+    notifications:
+    - name: Event Notify
+      method: POST
+      uri: '{locationNotificationUri}'
+      custom: null
+  operations:
+    ProvidePositioningInfo:
+      http:
+      - api: namf-loc
+        method: POST
+        path: /{ueContextId}/provide-pos-info
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.5.2.2
+    EventNotify:
+      http:
+      - api: namf-loc
+        method: POST
+        path: '{$request.body#/locationNotificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.5.2.3
+    ProvideLocationInfo:
+      http:
+      - api: namf-loc
+        method: POST
+        path: /{ueContextId}/provide-loc-info
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.5.2.4
+    CancelLocation:
+      http:
+      - api: namf-loc
+        method: POST
+        path: /{ueContextId}/cancel-pos-info
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.5.2.5
+Namf_MBSBroadcast:
+  apis:
+  - file: TS29518_Namf_MBSBroadcast.yaml
+    clause: '6.5'
+    annex: A.6
+    custom:
+      POST /mbs-contexts/{mbsContextRef}/update: update
+    notifications:
+    - name: Broadcast MBS Session Context Status Notification
+      method: POST
+      uri: '{notifyUri}'
+      custom: null
+Namf_MBSCommunication:
+  apis:
+  - file: TS29518_Namf_MBSCommunication.yaml
+    clause: '6.6'
+    annex: A.7
+    custom:
+      POST /n2-messages/transfer: transfer
+    notifications:
+    - name: Notification
+      method: POST
+      uri: '{notifyUri}'
+      custom: null
+Namf_MT:
+  apis:
+  - file: TS29518_Namf_MT.yaml
+    clause: '6.3'
+    annex: A.4
+    custom:
+      POST /ue-contexts/enable-group-reachability: enable-group-reachability
+    notifications:
+    - name: UE Reachability Info Notify
+      method: POST
+      uri: '{reachabilityNotifyUri}'
+      custom: null
+  operations:
+    EnableUEReachability:
+      http:
+      - api: namf-mt
+        method: PUT
+        path: /ue-contexts/{ueContextId}/ue-reachind
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.4.2.2
+    EnableGroupReachability:
+      http:
+      - api: namf-mt
+        method: POST
+        path: /ue-contexts/enable-group-reachability
+      stage3:
+        doc: TS 29.518
+        version: 18.15.0
+        clause: 5.4.2.4
+Nausf_SoRProtection:
+  apis:
+  - file: TS29509_Nausf_SoRProtection.yaml
+    clause: '6.2'
+    annex: A.3
+    custom:
+      POST /{supi}/ue-sor: ue-sor
+  operations:
+    Protect:
+      http:
+      - api: nausf-sorprotection
+        method: POST
+        path: /{supi}/ue-sor
+      stage3:
+        doc: TS 29.509
+        version: 18.6.0
+        clause: 5.3.2.2
+Nausf_UEAuthentication:
+  apis:
+  - file: TS29509_Nausf_UEAuthentication.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /ue-authentications/deregister: deregister
+  operations:
+    Authenticate:
+      http:
+      - api: nausf-auth
+        method: DELETE
+        path: /ue-authentications/{authCtxId}/5g-aka-confirmation
+      - api: nausf-auth
+        method: DELETE
+        path: /ue-authentications/{authCtxId}/eap-session
+      stage3:
+        doc: TS 29.509
+        version: 18.6.0
+        clause: 5.2.2.2
+      missed: 3
+Nausf_UPUProtection:
+  apis:
+  - file: TS29509_Nausf_UPUProtection.yaml
+    clause: '6.3'
+    annex: A.4
+    custom:
+      POST /{supi}/ue-upu: ue-upu
+  operations:
+    Protect:
+      http:
+      - api: nausf-upuprotection
+        method: POST
+        path: /{supi}/ue-upu
+      stage3:
+        doc: TS 29.509
+        version: 18.6.0
+        clause: 5.4.2.2
+Nbsf_Management:
+  apis:
+  - file: TS29521_Nbsf_Management.yaml
+    clause: '5'
+    notifications:
+    - name: BSF Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Register:
+      http:
+      - api: nbsf-management
+        method: POST
+        path: /pcfBindings
+      - api: nbsf-management
+        method: POST
+        path: /pcf-ue-bindings
+      - api: nbsf-management
+        method: POST
+        path: /pcf-mbs-bindings
+      stage3:
+        doc: TS 29.521
+        version: 18.7.0
+        clause: 4.2.2
+    Deregister:
+      http:
+      - api: nbsf-management
+        method: DELETE
+        path: /pcfBindings/{bindingId}
+      - api: nbsf-management
+        method: DELETE
+        path: /pcf-ue-bindings/{bindingId}
+      - api: nbsf-management
+        method: DELETE
+        path: /pcf-mbs-bindings/{bindingId}
+      stage3:
+        doc: TS 29.521
+        version: 18.7.0
+        clause: 4.2.3
+    Discovery:
+      http:
+      - api: nbsf-management
+        method: GET
+        path: /pcfBindings
+      - api: nbsf-management
+        method: GET
+        path: /pcf-ue-bindings
+      - api: nbsf-management
+        method: GET
+        path: /pcf-mbs-bindings
+      stage3:
+        doc: TS 29.521
+        version: 18.7.0
+        clause: 4.2.4
+    Update:
+      http:
+      - api: nbsf-management
+        method: PATCH
+        path: /pcfBindings/{bindingId}
+      - api: nbsf-management
+        method: PATCH
+        path: /pcf-ue-bindings/{bindingId}
+      - api: nbsf-management
+        method: PATCH
+        path: /pcf-mbs-bindings/{bindingId}
+      stage3:
+        doc: TS 29.521
+        version: 18.7.0
+        clause: 4.2.5
+    Subscribe:
+      http:
+      - api: nbsf-management
+        method: POST
+        path: /subscriptions
+      - api: nbsf-management
+        method: PUT
+        path: /subscriptions/{subId}
+      stage3:
+        doc: TS 29.521
+        version: 18.7.0
+        clause: 4.2.6
+    Unsubscribe:
+      http:
+      - api: nbsf-management
+        method: DELETE
+        path: /subscriptions/{subId}
+      stage3:
+        doc: TS 29.521
+        version: 18.7.0
+        clause: 4.2.7
+    Notify:
+      http:
+      - api: nbsf-management
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.521
+        version: 18.7.0
+        clause: 4.2.8
+Nchf_ConvergedCharging:
+  apis:
+  - file: TS32291_Nchf_ConvergedCharging.yaml
+    clause: '6.1'
+  operations:
+    Notify:
+      http:
+      - api: nchf-convergedcharging
+        method: POST
+        path: '{$request.body#/notifyUri}'
+        callback: true
+      stage3:
+        doc: TS 32.291
+        version: 18.13.0
+        clause: 5.2.2.5
+Nchf_OfflineOnlyCharging:
+  apis:
+  - file: TS32291_Nchf_OfflineOnlyCharging.yaml
+Nchf_SpendingLimitControl:
+  apis:
+  - file: TS29594_Nchf_SpendingLimitControl.yaml
+    clause: '5'
+    notifications:
+    - name: Spending limit notification
+      method: POST
+      uri: '{notifUri}/notify'
+      custom: notify
+    - name: Subscription Termination
+      method: POST
+      uri: '{notifUri}/terminate'
+      custom: terminate
+  operations:
+    Subscribe:
+      http:
+      - api: nchf-spendinglimitcontrol
+        method: POST
+        path: /subscriptions
+      - api: nchf-spendinglimitcontrol
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.594
+        version: 18.4.0
+        clause: 4.2.2
+    Unsubscribe:
+      http:
+      - api: nchf-spendinglimitcontrol
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.594
+        version: 18.4.0
+        clause: 4.2.3
+    Notify:
+      http:
+      - api: nchf-spendinglimitcontrol
+        method: POST
+        path: '{$request.body#/notifUri}/notify'
+        callback: true
+      stage3:
+        doc: TS 29.594
+        version: 18.4.0
+        clause: 4.2.4
+Ndccf_ContextManagement:
+  apis:
+  - file: TS29574_Ndccf_ContextManagement.yaml
+    clause: '5.2'
+    annex: A.3
+  operations:
+    Register:
+      http:
+      - api: ndccf-contextmanagement
+        method: POST
+        path: /data-collection-profiles
+      stage3:
+        doc: TS 29.574
+        version: 18.12.0
+        clause: 4.3.2.2
+    Update:
+      http:
+      - api: ndccf-contextmanagement
+        method: PUT
+        path: /data-collection-profiles/{profileId}
+      stage3:
+        doc: TS 29.574
+        version: 18.12.0
+        clause: 4.3.2.3
+    Deregister:
+      http:
+      - api: ndccf-contextmanagement
+        method: DELETE
+        path: /data-collection-profiles/{profileId}
+      stage3:
+        doc: TS 29.574
+        version: 18.12.0
+        clause: 4.3.2.4
+Ndccf_DataManagement:
+  apis:
+  - file: TS29574_Ndccf_DataManagement.yaml
+    clause: '5.1'
+    annex: A.2
+    notifications:
+    - name: Analytics Event Notification
+      method: POST
+      uri: '{anaNotifUri}'
+      custom: null
+    - name: Data Event Notification
+      method: POST
+      uri: '{dataNotifUri}'
+      custom: null
+    - name: Fetch Notification
+      method: POST
+      uri: '{fetchUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: ndccf-datamanagement
+        method: POST
+        path: /analytics-subscriptions
+      - api: ndccf-datamanagement
+        method: PUT
+        path: /analytics-subscriptions/{subscriptionId}
+      - api: ndccf-datamanagement
+        method: POST
+        path: /data-subscriptions
+      - api: ndccf-datamanagement
+        method: PUT
+        path: /data-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.574
+        version: 18.12.0
+        clause: 4.2.2.2
+    Unsubscribe:
+      http:
+      - api: ndccf-datamanagement
+        method: DELETE
+        path: /analytics-subscriptions/{subscriptionId}
+      - api: ndccf-datamanagement
+        method: DELETE
+        path: /data-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.574
+        version: 18.12.0
+        clause: 4.2.2.3
+    Notify:
+      http:
+      - api: ndccf-datamanagement
+        method: POST
+        path: '{$request.body#/anaNotifUri}'
+        callback: true
+      - api: ndccf-datamanagement
+        method: POST
+        path: '{$request.body#/dataNotifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.574
+        version: 18.12.0
+        clause: 4.2.2.4
+    Transfer:
+      http:
+      - api: ndccf-datamanagement
+        method: POST
+        path: /transfer-data-sub
+      stage3:
+        doc: TS 29.574
+        version: 18.12.0
+        clause: 4.2.2.6
+Ngmlc_Location:
+  apis:
+  - file: TS29515_Ngmlc_Location.yaml
+    clause: '6.1'
+    annex: A.2
+    notifications:
+    - name: EventNotify
+      method: POST
+      uri: '{locationNotificationUri}'
+      custom: null
+    - name: LocationUpdateNotify
+      method: POST
+      uri: '{notifURI}'
+      custom: null
+  operations:
+    EventNotify:
+      http:
+      - api: ngmlc-loc
+        method: POST
+        path: '{locationNotificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.515
+        version: 18.8.0
+        clause: 5.2.2.5
+    LocationUpdateNotify:
+      http:
+      - api: ngmlc-loc
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.515
+        version: 18.8.0
+        clause: 5.2.2.6
+Nhss_EE:
+  apis:
+  - file: TS29563_Nhss_EE.yaml
+    clause: '6.4'
+    annex: A.5
+  operations:
+    Subscribe:
+      http:
+      - api: nhss-ee
+        method: POST
+        path: /{ueId}/ee-subscriptions
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.5.2.2
+    Unsubscribe:
+      http:
+      - api: nhss-ee
+        method: DELETE
+        path: /{ueId}/ee-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.5.2.3
+    Notify:
+      http:
+      - api: nhss-ee
+        method: POST
+        path: '{$request.body#/callbackReference}'
+        callback: true
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.5.2.4
+Nhss_gbaSubscriberDataManagement:
+  apis:
+  - file: TS29562_Nhss_gbaSDM.yaml
+    clause: '6.4'
+    annex: A.5
+Nhss_gbaUEAuthentication:
+  apis:
+  - file: TS29562_Nhss_gbaUEAU.yaml
+    clause: '6.5'
+    annex: A.6
+    custom:
+      POST /{ueId}/security-information/generate-auth-data: generate-auth-data
+Nhss_imsSubscriberDataManagement:
+  apis:
+  - file: TS29562_Nhss_imsSDM.yaml
+    clause: '6.2'
+    annex: A.3
+Nhss_imsUEAuthentication:
+  apis:
+  - file: TS29562_Nhss_imsUEAU.yaml
+    clause: '6.3'
+    annex: A.4
+    custom:
+      POST /{impi}/security-information/generate-sip-auth-data: generate-sip-auth-data
+Nhss_imsUEContextManagement:
+  apis:
+  - file: TS29562_Nhss_imsUECM.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /{impu}/authorize: authorize
+Nhss_SDM:
+  apis:
+  - file: TS29563_Nhss_SDM.yaml
+    clause: '6.2'
+    annex: A.3
+  operations:
+    Get:
+      http:
+      - api: nhss-sdm
+        method: GET
+        path: /{ueId}/ue-context-in-pgw-data
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.3.2.2
+    Notification:
+      http:
+      - api: nhss-sdm
+        method: POST
+        path: '{$request.body#/callbackReference}'
+        callback: true
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.3.2.5
+    Subscribe:
+      http:
+      - api: nhss-sdm
+        method: POST
+        path: /{ueId}/subscriptions
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.3.2.3
+    Unsubscribe:
+      http:
+      - api: nhss-sdm
+        method: DELETE
+        path: /{ueId}/subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.3.2.4
+Nhss_UEAuthentication:
+  apis:
+  - file: TS29563_Nhss_UEAU.yaml
+    clause: '6.1'
+    annex: A.2
+  operations:
+    Get:
+      http:
+      - api: nhss-ueau
+        method: POST
+        path: /generate-av
+      stage3:
+        doc: TS 29.563
+        version: 18.6.0
+        clause: 5.2.2.2
+Nhss_UECM:
+  apis:
+  - file: TS29563_Nhss_UECM.yaml
+    clause: '6.3'
+    annex: A.4
+Nlmf_Broadcast:
+  apis:
+  - file: TS29572_Nlmf_Broadcast.yaml
+    clause: '6.2'
+    annex: A.3
+    custom:
+      POST /cipher-key-data: cipher-key-data
+  operations:
+    CipheringKeyData:
+      http:
+      - api: nlmf-broadcast
+        method: POST
+        path: /cipher-key-data
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.3.2.2
+      missed: 1
+Nlmf_Location:
+  apis:
+  - file: TS29572_Nlmf_Location.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /determine-location: determine-location
+      POST /cancel-location: cancel-location
+      POST /location-context-transfer: location-context-transfer
+      POST /measure-location: measure-location
+      POST /configure-up: configure-up
+    notifications:
+    - name: EventNotify
+      method: POST
+      uri: '{hgmlcCallBackURI}'
+      custom: null
+  operations:
+    DetermineLocation:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: /determine-location
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.2
+    EventNotify:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: '{$request.body#/hgmlcCallBackURI}'
+        callback: true
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.3
+    CancelLocation:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: /cancel-location
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.4
+    LocationContextTransfer:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: /location-context-transfer
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.5
+    MeasurementData:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: /measure-location
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.6
+    UPConfig:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: /configure-up
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.9
+    UPSubscribe:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: /up-subscriptions
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.7
+    UPNotify:
+      http:
+      - api: nlmf-loc
+        method: POST
+        path: '{$request.body#/upNotifyCallBackUri}'
+        callback: true
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.8
+    UPUnSubscribe:
+      http:
+      - api: nlmf-loc
+        method: DELETE
+        path: /up-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.572
+        version: 18.11.0
+        clause: 5.2.2.10
+Nmfaf_ContextManagement:
+  apis:
+  - file: TS29576_Nmfaf_ContextManagement.yaml
+Nnef_AF_request_for_QoS:
+  apis:
+  - file: TS29122_AsSessionWithQoS.yaml
+    clause: '5.14'
+    annex: A.14
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+Nnef_AFsessionWithQoS:
+  apis:
+  - file: TS29122_AsSessionWithQoS.yaml
+    clause: '5.14'
+    annex: A.14
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+Nnef_AMInfluence:
+  apis:
+  - file: TS29522_AMInfluence.yaml
+    clause: '5.18'
+    annex: A.16
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+Nnef_AMPolicyAuthorization:
+  apis:
+  - file: TS29522_AMPolicyAuthorization.yaml
+    clause: '5.17'
+    annex: A.15
+    notifications:
+    - name: AM Event Notification
+      method: POST
+      uri: '{eventNotifUri}'
+      custom: null
+Nnef_AnalyticsExposure:
+  apis:
+  - file: TS29522_AnalyticsExposure.yaml
+    clause: '5.6'
+    annex: A.4
+    custom:
+      POST /{afId}/fetch: fetch
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+Nnef_APISupportCapability:
+  apis:
+  - file: TS29122_MonitoringEvent.yaml
+    clause: '5.3'
+    annex: A.3
+    notifications:
+    - name: Monitoring Notification
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+    - name: User Consent Revocation Notification
+      method: POST
+      uri: '{revocationNotifUri}'
+      custom: null
+Nnef_ApplyPolicy:
+  apis:
+  - file: TS29522_ApplyingBdtPolicy.yaml
+    clause: '5.8'
+    annex: A.6
+Nnef_ASTI:
+  apis:
+  - file: TS29522_ASTI.yaml
+    clause: '5.22'
+    annex: A.20
+    custom:
+      POST /{afId}/configurations/retrieve: retrieve
+    notifications:
+    - name: ASTI Notification
+      method: POST
+      uri: '{astiNotifUri}'
+      custom: null
+Nnef_BDTPNegotiation:
+  apis:
+  - file: TS29122_ResourceManagementOfBdt.yaml
+    clause: '5.4'
+    annex: A.4
+    notifications:
+    - name: BDT Warning Notification
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+Nnef_ChargeableParty:
+  apis:
+  - file: TS29122_ChargeableParty.yaml
+    clause: '5.5'
+    annex: A.5
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+Nnef_DNAIMapping:
+  apis:
+  - file: TS29591_Nnef_DNAIMapping.yaml
+    clause: '5.5'
+    notifications:
+    - name: Notification of the update of DNAI-EAS address(es) information
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnef-dnai-mapping
+        method: POST
+        path: /subscriptions
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.6.2.2
+    Unsubscribe:
+      http:
+      - api: nnef-dnai-mapping
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.6.2.3
+Nnef_EASDeployment:
+  apis:
+  - file: TS29591_Nnef_EASDeployment.yaml
+    clause: '5.2'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnef-eas-deployment
+        method: POST
+        path: /subscriptions
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.3.2.2
+    Unsubscribe:
+      http:
+      - api: nnef-eas-deployment
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.3.2.3
+    Notify:
+      http:
+      - api: nnef-eas-deployment
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.3.2.4
+Nnef_ECRestriction:
+  apis:
+  - file: TS29122_ECRControl.yaml
+    clause: '5.12'
+    annex: A.12
+    custom:
+      POST /query: query
+      POST /configure: configure
+Nnef_ECSAddress:
+  apis:
+  - file: TS29591_Nnef_ECSAddress.yaml
+    clause: '5.4'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnef-ecs-addr-cfg-info
+        method: POST
+        path: /subscriptions
+      - api: nnef-ecs-addr-cfg-info
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      - api: nnef-ecs-addr-cfg-info
+        method: PATCH
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.5.2.2
+    Unsubscribe:
+      http:
+      - api: nnef-ecs-addr-cfg-info
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.5.2.3
+    Notify:
+      http:
+      - api: nnef-ecs-addr-cfg-info
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.5.2.4
+Nnef_EventExposure:
+  apis:
+  - file: TS29591_Nnef_EventExposure.yaml
+    clause: '5.1'
+    notifications:
+    - name: Network Exposure Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnef-eventexposure
+        method: POST
+        path: /subscriptions
+      - api: nnef-eventexposure
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.2.2.2
+    Unsubscribe:
+      http:
+      - api: nnef-eventexposure
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.2.2.3
+    Notify:
+      http:
+      - api: nnef-eventexposure
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.2.2.4
+Nnef_Location:
+  apis:
+  - file: TS29522_MoLcsNotify.yaml
+    clause: '5.13'
+    annex: A.11
+Nnef_MemberUESelectionAssistance:
+  apis:
+  - file: TS29522_MemberUESelectionAssistance.yaml
+    clause: '5.32'
+    annex: A.30
+    notifications:
+    - name: Member UE Selection Assistance Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+Nnef_MSISDN-less_MO_SMS:
+  apis:
+  - file: TS29122_MsisdnLessMoSms.yaml
+    clause: '5.15'
+    annex: A.15
+Nnef_NIDD:
+  apis:
+  - file: TS29122_NIDD.yaml
+    clause: '5.6'
+    annex: A.6
+    notifications:
+    - name: NIDD Configuration Update Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+    - name: NIDD Downlink Data Delivery Status Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+    - name: NIDD Uplink Data Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+    - name: ManagePort Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+Nnef_NIDDConfiguration:
+  apis:
+  - file: TS29122_NIDD.yaml
+    clause: '5.6'
+    annex: A.6
+    notifications:
+    - name: NIDD Configuration Update Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+    - name: NIDD Downlink Data Delivery Status Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+    - name: NIDD Uplink Data Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+    - name: ManagePort Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+  - file: TS29522_NIDDConfigurationTrigger.yaml
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+    - name: Acknowledgement of event notification
+      method: POST
+      uri: '{afAckUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: 5G LAN Parameter Provisioning Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: AF Notifications
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+    - name: AKMA Service Disablement Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Time Synchronization Capability Notification
+      method: POST
+      uri: '{subsNotifUri}'
+      custom: null
+    - name: Time Synchronization Configuration Notification
+      method: POST
+      uri: '{configNotifUri}'
+      custom: null
+    - name: AM Event Notification
+      method: POST
+      uri: '{eventNotifUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+    - name: Notification of Allocated MBS TMGI(s) Timer Expiry
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+    - name: MBS Session Status Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+    - name: ASTI Notification
+      method: POST
+      uri: '{astiNotifUri}'
+      custom: null
+    - name: MBS User Data Ingest Session Status Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Media Streaming Event Exposure Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: MBS Group Message Delivery Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: DNAI Mapping Information Update Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: PDTQ Warning Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Member UE Selection Assistance Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+Nnef_ParameterProvision:
+  apis:
+  - file: TS29122_CpProvisioning.yaml
+    clause: '5.10'
+    annex: A.10
+  - file: TS29122_NpConfiguration.yaml
+    clause: '5.13'
+    annex: A.13
+    notifications:
+    - name: Configuration Notification
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+  - file: TS29522_5GLANParameterProvision.yaml
+    clause: '5.7'
+    annex: A.5
+    notifications:
+    - name: 5G LAN Parameter Provisioning Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  - file: TS29522_LpiParameterProvision.yaml
+    clause: '5.10'
+    annex: A.8
+  - file: TS29522_ACSParameterProvision.yaml
+    clause: '5.12'
+    annex: A.10
+  - file: TS29522_EcsAddressProvision.yaml
+    clause: '5.16'
+    annex: A.14
+  - file: TS29522_GroupParametersProvisioning.yaml
+    clause: '5.33'
+  - file: TS29522_SliceParamProvision.yaml
+    clause: '5.34'
+Nnef_PDTQPolicyNegotiation:
+  apis:
+  - file: TS29522_PDTQPolicyNegotiation.yaml
+    clause: '5.31'
+    annex: A.29
+    notifications:
+    - name: PDTQ Warning Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+Nnef_PFDManagement:
+  apis:
+  - file: TS29551_Nnef_PFDmanagement.yaml
+    clause: '5'
+    custom:
+      POST /applications/partialpull: PartialPull
+    notifications:
+    - name: PFD Change Notification
+      method: POST
+      uri: '{notifyUri}'
+      custom: null
+    - name: Notification Push
+      method: POST
+      uri: '{notifyUri}/notifypush'
+      custom: notifypush
+  operations:
+    Fetch:
+      http:
+      - api: nnef-pfdmanagement
+        method: GET
+        path: /applications
+      - api: nnef-pfdmanagement
+        method: GET
+        path: /applications/{appId}
+      - api: nnef-pfdmanagement
+        method: POST
+        path: /applications/partialpull
+      stage3:
+        doc: TS 29.551
+        version: 18.5.0
+        clause: 4.2.2
+    Subscribe:
+      http:
+      - api: nnef-pfdmanagement
+        method: POST
+        path: /subscriptions
+      - api: nnef-pfdmanagement
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.551
+        version: 18.5.0
+        clause: 4.2.3
+    Notify:
+      http:
+      - api: nnef-pfdmanagement
+        method: POST
+        path: '{$request.body#/notifyUri}'
+        callback: true
+      - api: nnef-pfdmanagement
+        method: POST
+        path: '{$request.body#/notifyUri}/notifypush'
+        callback: true
+      stage3:
+        doc: TS 29.551
+        version: 18.5.0
+        clause: 4.2.4
+    Unsubscribe:
+      http:
+      - api: nnef-pfdmanagement
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.551
+        version: 18.5.0
+        clause: 4.2.5
+Nnef_ServiceParameter:
+  apis:
+  - file: TS29522_ServiceParameter.yaml
+    clause: '5.11'
+    annex: A.9
+    notifications:
+    - name: AF Notifications
+      method: POST
+      uri: '{notificationDestination}'
+      custom: null
+Nnef_SMContext:
+  apis:
+  - file: TS29541_Nnef_SMContext.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /sm-contexts/{smContextId}/release: release
+      POST /sm-contexts/{smContextId}/update: update
+      POST /sm-contexts/{smContextId}/deliver: deliver
+  operations:
+    Create:
+      http:
+      - api: nnef-smcontext
+        method: POST
+        path: /sm-contexts
+      stage3:
+        doc: TS 29.541
+        version: 18.3.0
+        clause: 5.2.2.2
+    Delete:
+      http:
+      - api: nnef-smcontext
+        method: POST
+        path: /sm-contexts/{smContextId}/release
+      stage3:
+        doc: TS 29.541
+        version: 18.3.0
+        clause: 5.2.2.3
+    DeleteNotify:
+      http:
+      - api: nnef-smcontext
+        method: POST
+        path: '{$request.body#/notificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.541
+        version: 18.3.0
+        clause: 5.2.2.4
+Nnef_SMService:
+  apis:
+  - file: TS29541_Nnef_SMService.yaml
+    clause: '6.2'
+    annex: A.3
+    custom:
+      POST /sm-contexts/{supi}/sendsms: sendsms
+Nnef_TimeSynchronization:
+  apis:
+  - file: TS29522_TimeSyncExposure.yaml
+    clause: '5.15'
+    annex: A.13
+    notifications:
+    - name: Time Synchronization Capability Notification
+      method: POST
+      uri: '{subsNotifUri}'
+      custom: null
+    - name: Time Synchronization Configuration Notification
+      method: POST
+      uri: '{configNotifUri}'
+      custom: null
+Nnef_TrafficInfluence:
+  apis:
+  - file: TS29522_TrafficInfluence.yaml
+Nnef_TrafficInfluenceData:
+  apis:
+  - file: TS29591_Nnef_TrafficInfluenceData.yaml
+    clause: '5.3'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnef-traffic-influence-data
+        method: POST
+        path: /subscriptions
+      - api: nnef-traffic-influence-data
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.4.2.2
+    Unsubscribe:
+      http:
+      - api: nnef-traffic-influence-data
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.4.2.3
+    Notify:
+      http:
+      - api: nnef-traffic-influence-data
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.4.2.4
+Nnef_Trigger:
+  apis:
+  - file: TS29122_DeviceTriggering.yaml
+    clause: '5.7'
+    annex: A.7
+    notifications:
+    - name: Device Triggering Delivery Report Notification
+      method: POST
+      uri: '{notification_uri}'
+      custom: null
+Nnef_UCMFProvisioning:
+  apis:
+  - file: TS29122_RacsParameterProvisioning.yaml
+    clause: '5.16'
+    annex: A.16
+Nnef_UEAddress:
+  apis:
+  - file: TS29522_UEAddress.yaml
+    clause: '5.35'
+    annex: A.33
+    custom:
+      POST /retrieve: Retrieve
+Nnef_UEId:
+  apis:
+  - file: TS29591_Nnef_UEId.yaml
+    clause: '5.6'
+    custom:
+      POST /fetch: fetch
+      POST /get-ueid-mapping: UEIDMappingInfoRetrieval
+  operations:
+    Get:
+      http:
+      - api: nnef-ueid
+        method: POST
+        path: /fetch
+      stage3:
+        doc: TS 29.591
+        version: 18.11.0
+        clause: 4.7.2.2
+      missed: 1
+Nnrf_AccessToken:
+  apis:
+  - file: TS29510_Nnrf_AccessToken.yaml
+    clause: '6.3'
+    annex: A.4
+    custom:
+      POST /oauth2/token: Get (Access Token Request)
+  operations:
+    Get:
+      http:
+      - api: TS29510_Nnrf_AccessToken.yaml
+        method: POST
+        path: /oauth2/token
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.4.2.2
+Nnrf_Bootstrapping:
+  apis:
+  - file: TS29510_Nnrf_Bootstrapping.yaml
+    clause: '6.4'
+    annex: A.5
+  operations:
+    Get:
+      http:
+      - api: TS29510_Nnrf_Bootstrapping.yaml
+        method: GET
+        path: /bootstrapping
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.5.2.2
+Nnrf_NFDiscovery:
+  apis:
+  - file: TS29510_Nnrf_NFDiscovery.yaml
+    clause: '6.2'
+    annex: A.3
+    notifications:
+    - name: SCP Domain Routing Information Change Notification
+      method: POST
+      uri: '{callbackUri}
+
+        (NFServiceConsumerprovidedcallbackreference)'
+      custom: null
+  operations:
+    Request:
+      http:
+      - api: nnrf-disc
+        method: GET
+        path: /nf-instances
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.3.2.2
+      missed: 1
+Nnrf_NFManagement:
+  apis:
+  - file: TS29510_Nnrf_NFManagement.yaml
+    clause: '6.1'
+    annex: A.2
+    notifications:
+    - name: NF Instance Status Notification
+      method: POST
+      uri: '{nfStatusNotificationUri}
+
+        (NFServiceConsumerprovidedcallbackreference)'
+      custom: null
+  operations:
+    NFRegister:
+      http:
+      - api: nnrf-nfm
+        method: PUT
+        path: /nf-instances/{nfInstanceID}
+      - api: nnrf-nfm
+        method: PUT
+        path: /shared-data/{sharedDataId}
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.2.2.2
+    NFUpdate:
+      http:
+      - api: nnrf-nfm
+        method: PUT
+        path: /nf-instances/{nfInstanceID}
+      - api: nnrf-nfm
+        method: PATCH
+        path: /nf-instances/{nfInstanceID}
+      - api: nnrf-nfm
+        method: PUT
+        path: /shared-data/{sharedDataId}
+      - api: nnrf-nfm
+        method: PATCH
+        path: /shared-data/{sharedDataId}
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.2.2.3
+    NFDeregister:
+      http:
+      - api: nnrf-nfm
+        method: DELETE
+        path: /nf-instances/{nfInstanceID}
+      - api: nnrf-nfm
+        method: DELETE
+        path: /shared-data/{sharedDataId}
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.2.2.4
+    NFStatusSubscribe:
+      http:
+      - api: nnrf-nfm
+        method: POST
+        path: /subscriptions
+      - api: nnrf-nfm
+        method: PATCH
+        path: /subscriptions/{subscriptionID}
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.2.2.5
+    NFStatusNotify:
+      http:
+      - api: nnrf-nfm
+        method: POST
+        path: '{$request.body#/nfStatusNotificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.2.2.6
+    NFStatusUnsubscribe:
+      http:
+      - api: nnrf-nfm
+        method: DELETE
+        path: /subscriptions/{subscriptionID}
+      stage3:
+        doc: TS 29.510
+        version: 18.11.0
+        clause: 5.2.2.7
+Nnsacf_NSAC:
+  apis:
+  - file: TS29536_Nnsacf_NSAC.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /slices/local-configs/update: update
+      POST /slices/roaming-quotas/query: query
+    notifications:
+    - name: EAC Mode Notification
+      method: POST
+      uri: '{EACNotificationUri}'
+      custom: null
+  operations:
+    NumOfUEsUpdate:
+      http:
+      - api: nnsacf-nsac
+        method: POST
+        path: /slices/ues
+      stage3:
+        doc: TS 29.536
+        version: 18.8.0
+        clause: 5.2.2.2
+    EACNotify:
+      http:
+      - api: nnsacf-nsac
+        method: POST
+        path: '{$request.body#/eacNotificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.536
+        version: 18.8.0
+        clause: 5.2.2.3
+    NumOfPDUsUpdate:
+      http:
+      - api: nnsacf-nsac
+        method: POST
+        path: /slices/pdus
+      stage3:
+        doc: TS 29.536
+        version: 18.8.0
+        clause: 5.2.2.4
+    LocalNumberUpdate:
+      http:
+      - api: nnsacf-nsac
+        method: POST
+        path: /slices/local-configs/update
+      stage3:
+        doc: TS 29.536
+        version: 18.8.0
+        clause: 5.2.2.5
+Nnsacf_SliceEventExposure:
+  apis:
+  - file: TS29536_Nnsacf_SliceEventExposure.yaml
+    clause: '6.2'
+    annex: A.3
+    notifications:
+    - name: NSACF Event Notification
+      method: POST
+      uri: '{eventNotifyUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnsacf-slice-ee
+        method: POST
+        path: /subscriptions
+      - api: nnsacf-slice-ee
+        method: PATCH
+        path: /subscriptions/{subscriptionId}
+      - api: nnsacf-slice-ee
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.536
+        version: 18.8.0
+        clause: 5.3.2.2
+    Unsubscribe:
+      http:
+      - api: nnsacf-slice-ee
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.536
+        version: 18.8.0
+        clause: 5.3.2.3
+    Notify:
+      http:
+      - api: nnsacf-slice-ee
+        method: POST
+        path: '{$request.body#/subscription/eventNotifyUri}'
+        callback: true
+      stage3:
+        doc: TS 29.536
+        version: 18.8.0
+        clause: 5.3.2.4
+Nnssaaf_AIW:
+  apis:
+  - file: TS29526_Nnssaaf_AIW.yaml
+    clause: '5.3'
+    annex: A.3
+  operations:
+    Authenticate:
+      http:
+      - api: nnssaaf-aiw
+        method: POST
+        path: /authentications
+      - api: nnssaaf-aiw
+        method: PUT
+        path: /authentications/{authCtxId}
+      stage3:
+        doc: TS 29.526
+        version: 18.7.0
+        clause: 5.3.2.2
+Nnssaaf_NSSAA:
+  apis:
+  - file: TS29526_Nnssaaf_NSSAA.yaml
+    clause: '5.2'
+    annex: A.2
+  operations:
+    Authenticate:
+      http:
+      - api: nnssaaf-nssaa
+        method: POST
+        path: /slice-authentications
+      - api: nnssaaf-nssaa
+        method: PUT
+        path: /slice-authentications/{authCtxId}
+      stage3:
+        doc: TS 29.526
+        version: 18.7.0
+        clause: 5.2.2.2
+Nnssf_NSSAIAvailability:
+  apis:
+  - file: TS29531_Nnssf_NSSAIAvailability.yaml
+    clause: '6.2'
+    annex: A.3
+    notifications:
+    - name: NSSAI Availability Notification
+      method: POST
+      uri: '{nfNssaiAvailabilityUri}'
+      custom: null
+  operations:
+    Update:
+      http:
+      - api: nnssf-nssaiavailability
+        method: PUT
+        path: /nssai-availability/{nfId}
+      - api: nnssf-nssaiavailability
+        method: PATCH
+        path: /nssai-availability/{nfId}
+      stage3:
+        doc: TS 29.531
+        version: 18.10.0
+        clause: 5.3.2.2
+    Notify:
+      http:
+      - api: nnssf-nssaiavailability
+        method: POST
+        path: '{$request.body#/nfNssaiAvailabilityUri}'
+        callback: true
+      stage3:
+        doc: TS 29.531
+        version: 18.10.0
+        clause: 5.3.2.5
+    Subscribe:
+      http:
+      - api: nnssf-nssaiavailability
+        method: POST
+        path: /nssai-availability/subscriptions
+      - api: nnssf-nssaiavailability
+        method: PATCH
+        path: /nssai-availability/subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.531
+        version: 18.10.0
+        clause: 5.3.2.3
+    Delete:
+      http:
+      - api: nnssf-nssaiavailability
+        method: DELETE
+        path: /nssai-availability/{nfId}
+      stage3:
+        doc: TS 29.531
+        version: 18.10.0
+        clause: 5.3.2.6
+Nnssf_NSSelection:
+  apis:
+  - file: TS29531_Nnssf_NSSelection.yaml
+    clause: '6.1'
+    annex: A.2
+  operations:
+    Get:
+      http:
+      - api: nnssf-nsselection
+        method: GET
+        path: /network-slice-information
+      stage3:
+        doc: TS 29.531
+        version: 18.10.0
+        clause: 5.2.2.2
+Nnwdaf_AnalyticsInfo:
+  apis:
+  - file: TS29520_Nnwdaf_AnalyticsInfo.yaml
+    clause: '5.2'
+  operations:
+    Request:
+      http:
+      - api: nnwdaf-analyticsinfo
+        method: GET
+        path: /analytics
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.3.2.2
+    ContextTransfer:
+      http:
+      - api: nnwdaf-analyticsinfo
+        method: GET
+        path: /analytics
+      - api: nnwdaf-analyticsinfo
+        method: GET
+        path: /context
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.3.2.3
+Nnwdaf_AnalyticsSubscription:
+  apis:
+  - file: TS29520_Nnwdaf_EventsSubscription.yaml
+    clause: '5.1'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationURI}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnwdaf-eventssubscription
+        method: POST
+        path: /subscriptions
+      - api: nnwdaf-eventssubscription
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.2.2.2
+    Unsubscribe:
+      http:
+      - api: nnwdaf-eventssubscription
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.2.2.3
+    Notify:
+      http:
+      - api: nnwdaf-eventssubscription
+        method: POST
+        path: '{$request.body#/notificationURI}'
+        callback: true
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.2.2.4
+    Transfer:
+      http:
+      - api: nnwdaf-eventssubscription
+        method: POST
+        path: /transfers
+      - api: nnwdaf-eventssubscription
+        method: PUT
+        path: /transfers/{transferId}
+      - api: nnwdaf-eventssubscription
+        method: DELETE
+        path: /transfers/{transferId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.2.2.5
+Nnwdaf_DataManagement:
+  apis:
+  - file: TS29520_Nnwdaf_DataManagement.yaml
+    clause: '5.3'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificURI}'
+      custom: null
+    - name: Fetch Notification
+      method: POST
+      uri: '{fetchUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnwdaf-datamanagement
+        method: POST
+        path: /subscriptions
+      - api: nnwdaf-datamanagement
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.4.2.2
+    Unsubscribe:
+      http:
+      - api: nnwdaf-datamanagement
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.4.2.3
+    Notify:
+      http:
+      - api: nnwdaf-datamanagement
+        method: POST
+        path: '{$request.body#/notificURI}'
+        callback: true
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.4.2.4
+    Fetch:
+      http:
+      - api: nnwdaf-datamanagement
+        method: POST
+        path: /subscriptions
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.4.2.5
+Nnwdaf_MLModelInfo:
+  note: no stage-3 spec defines this service
+Nnwdaf_MLModelMonitor:
+  apis:
+  - file: TS29520_Nnwdaf_MLModelMonitor.yaml
+    clause: '5.6'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnwdaf-mlmodelmonitor
+        method: POST
+        path: /subscriptions
+      - api: nnwdaf-mlmodelmonitor
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.7.2.4
+    Unsubscribe:
+      http:
+      - api: nnwdaf-mlmodelmonitor
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.7.2.5
+    Notify:
+      http:
+      - api: nnwdaf-mlmodelmonitor
+        method: POST
+        path: '{$request.body#/notificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.7.2.6
+Nnwdaf_MLModelProvision:
+  apis:
+  - file: TS29520_Nnwdaf_MLModelProvision.yaml
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationURI}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificURI}'
+      custom: null
+    - name: Fetch Notification
+      method: POST
+      uri: '{fetchUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+    - name: Roaming Analytics Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnwdaf-mlmodelprovision
+        method: POST
+        path: /subscriptions
+      - api: nnwdaf-mlmodelprovision
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.5.2.2
+    Unsubscribe:
+      http:
+      - api: nnwdaf-mlmodelprovision
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.5.2.3
+    Notify:
+      http:
+      - api: nnwdaf-mlmodelprovision
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.5.2.4
+Nnwdaf_MLModelTraining:
+  apis:
+  - file: TS29520_Nnwdaf_MLModelTraining.yaml
+    clause: '5.5'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnwdaf-mlmodeltraining
+        method: POST
+        path: /subscriptions
+      - api: nnwdaf-mlmodeltraining
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      - api: nnwdaf-mlmodeltraining
+        method: PATCH
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.6.2.2
+    Unsubscribe:
+      http:
+      - api: nnwdaf-mlmodeltraining
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.6.2.3
+    Notify:
+      http:
+      - api: nnwdaf-mlmodeltraining
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.6.2.4
+Nnwdaf_MLModelTrainingInfo:
+  note: no stage-3 spec defines this service
+Nnwdaf_RoamingAnalytics:
+  apis:
+  - file: TS29520_Nnwdaf_RoamingAnalytics.yaml
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationURI}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificURI}'
+      custom: null
+    - name: Fetch Notification
+      method: POST
+      uri: '{fetchUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+    - name: Roaming Analytics Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnwdaf-roaminganalytics
+        method: POST
+        path: /subscriptions
+      - api: nnwdaf-roaminganalytics
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.9.2.2
+    Unsubscribe:
+      http:
+      - api: nnwdaf-roaminganalytics
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.9.2.3
+    Notify:
+      http:
+      - api: nnwdaf-roaminganalytics
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.9.2.4
+Nnwdaf_RoamingData:
+  apis:
+  - file: TS29520_Nnwdaf_RoamingData.yaml
+    clause: '5.7'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notificationUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nnwdaf-roamingdata
+        method: POST
+        path: /subscriptions
+      - api: nnwdaf-roamingdata
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.8.2.2
+    Unsubscribe:
+      http:
+      - api: nnwdaf-roamingdata
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.8.2.3
+    Notify:
+      http:
+      - api: nnwdaf-roamingdata
+        method: POST
+        path: '{$request.body#/notificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.520
+        version: 18.15.0
+        clause: 4.8.2.4
+Npcf_AMPolicyAuthorization:
+  apis:
+  - file: TS29534_Npcf_AMPolicyAuthorization.yaml
+    clause: '5'
+    notifications:
+    - name: AM Event Notification
+      method: POST
+      uri: '{eventNotifUri}'
+      custom: null
+    - name: Termination Request
+      method: POST
+      uri: '{termNotifUri}'
+      custom: null
+  operations:
+    Create:
+      http:
+      - api: npcf-am-policyauthorization
+        method: POST
+        path: /app-am-contexts
+      stage3:
+        doc: TS 29.534
+        version: 18.4.0
+        clause: 4.2.2
+    Update:
+      http:
+      - api: npcf-am-policyauthorization
+        method: PATCH
+        path: /app-am-contexts/{appAmContextId}
+      stage3:
+        doc: TS 29.534
+        version: 18.4.0
+        clause: 4.2.3
+    Notify:
+      http:
+      - api: npcf-am-policyauthorization
+        method: POST
+        path: '{$request.body#/termNotifUri}'
+        callback: true
+      - api: npcf-am-policyauthorization
+        method: POST
+        path: '{$request.body#/evSubsc/eventNotifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.534
+        version: 18.4.0
+        clause: 4.2.7
+    Subscribe:
+      http:
+      - api: npcf-am-policyauthorization
+        method: PUT
+        path: /app-am-contexts/{appAmContextId}/events-subscription
+      - api: npcf-am-policyauthorization
+        method: POST
+        path: /app-am-contexts
+      stage3:
+        doc: TS 29.534
+        version: 18.4.0
+        clause: 4.2.5
+    Unsubscribe:
+      http:
+      - api: npcf-am-policyauthorization
+        method: DELETE
+        path: /app-am-contexts/{appAmContextId}/events-subscription
+      stage3:
+        doc: TS 29.534
+        version: 18.4.0
+        clause: 4.2.6
+Npcf_AMPolicyControl:
+  apis:
+  - file: TS29507_Npcf_AMPolicyControl.yaml
+    clause: '5'
+    custom:
+      POST /policies/{polAssoId}/update: update
+    notifications:
+    - name: Policy Update Notification
+      method: POST
+      uri: '{notificationUri}/update'
+      custom: update
+    - name: Request for termination of the policy association
+      method: POST
+      uri: '{notificationUri}/terminate'
+      custom: terminate
+  operations:
+    Create:
+      http:
+      - api: npcf-am-policy-control
+        method: POST
+        path: /policies
+      stage3:
+        doc: TS 29.507
+        version: 18.8.0
+        clause: 4.2.2
+    UpdateNotify:
+      http:
+      - api: npcf-am-policy-control
+        method: POST
+        path: '{$request.body#/notificationUri}/update'
+        callback: true
+      stage3:
+        doc: TS 29.507
+        version: 18.8.0
+        clause: 4.2.4
+    Delete:
+      http:
+      - api: npcf-am-policy-control
+        method: DELETE
+        path: /policies/{polAssoId}
+      stage3:
+        doc: TS 29.507
+        version: 18.8.0
+        clause: 4.2.5
+    Update:
+      http:
+      - api: npcf-am-policy-control
+        method: POST
+        path: /policies/{polAssoId}/update
+      stage3:
+        doc: TS 29.507
+        version: 18.8.0
+        clause: 4.2.3
+Npcf_BDTPolicyControl:
+  apis:
+  - file: TS29554_Npcf_BDTPolicyControl.yaml
+    clause: '5'
+    notifications:
+    - name: BDT Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Create:
+      http:
+      - api: npcf-bdtpolicycontrol
+        method: POST
+        path: /bdtpolicies
+      stage3:
+        doc: TS 29.554
+        version: 18.3.0
+        clause: 4.2.2
+    Update:
+      http:
+      - api: npcf-bdtpolicycontrol
+        method: PATCH
+        path: /bdtpolicies/{bdtPolicyId}
+      stage3:
+        doc: TS 29.554
+        version: 18.3.0
+        clause: 4.2.3
+    Notify:
+      http:
+      - api: npcf-bdtpolicycontrol
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.554
+        version: 18.3.0
+        clause: 4.2.4
+Npcf_EventExposure:
+  apis:
+  - file: TS29523_Npcf_EventExposure.yaml
+    clause: '5'
+    notifications:
+    - name: Policy Control Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: npcf-eventexposure
+        method: POST
+        path: /subscriptions
+      - api: npcf-eventexposure
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.523
+        version: 18.7.0
+        clause: 4.2.2
+    Unsubscribe:
+      http:
+      - api: npcf-eventexposure
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.523
+        version: 18.7.0
+        clause: 4.2.3
+    Notify:
+      http:
+      - api: npcf-eventexposure
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.523
+        version: 18.7.0
+        clause: 4.2.4
+Npcf_PDTQPolicyControl:
+  apis:
+  - file: TS29543_Npcf_PDTQPolicyControl.yaml
+    clause: '5.2'
+    annex: A.2
+  operations:
+    Create:
+      http:
+      - api: npcf-pdtq-policy-control
+        method: POST
+        path: /pdtq-policies
+      stage3:
+        doc: TS 29.543
+        version: 18.1.0
+        clause: 5.2.2.2
+    Update:
+      http:
+      - api: npcf-pdtq-policy-control
+        method: PATCH
+        path: /pdtq-policies/{pdtqPolicyId}
+      stage3:
+        doc: TS 29.543
+        version: 18.1.0
+        clause: 5.2.2.3
+    Notify:
+      http:
+      - api: npcf-pdtq-policy-control
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.543
+        version: 18.1.0
+        clause: 5.2.2.4
+Npcf_PolicyAuthorization:
+  apis:
+  - file: TS29514_Npcf_PolicyAuthorization.yaml
+    clause: '5'
+    custom:
+      POST /app-sessions/pcscf-restoration: PcscfRestoration
+      POST /app-sessions/{appSessionId}/delete: delete
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}/notify'
+      custom: notify
+    - name: Termination Request
+      method: POST
+      uri: '{notifUri}/terminate'
+      custom: terminate
+    - name: Notification about new 5GS Bridge
+      method: POST
+      uri: '{notifUri}/new-bridge'
+      custom: new-bridge
+    - name: Notification about PDU session events
+      method: POST
+      uri: '{notifUri}/pdu-session'
+      custom: pdu-session
+  operations:
+    Create:
+      http:
+      - api: npcf-policyauthorization
+        method: POST
+        path: /app-sessions
+      - api: npcf-policyauthorization
+        method: POST
+        path: /app-sessions/pcscf-restoration
+      stage3:
+        doc: TS 29.514
+        version: 18.13.0
+        clause: 4.2.2
+    Update:
+      http:
+      - api: npcf-policyauthorization
+        method: PATCH
+        path: /app-sessions/{appSessionId}
+      stage3:
+        doc: TS 29.514
+        version: 18.13.0
+        clause: 4.2.3
+    Delete:
+      http:
+      - api: npcf-policyauthorization
+        method: POST
+        path: /app-sessions/{appSessionId}/delete
+      stage3:
+        doc: TS 29.514
+        version: 18.13.0
+        clause: 4.2.4
+    Notify:
+      http:
+      - api: npcf-policyauthorization
+        method: POST
+        path: '{$request.body#/ascReqData/notifUri}/terminate'
+        callback: true
+      stage3:
+        doc: TS 29.514
+        version: 18.13.0
+        clause: 4.2.5
+    Subscribe:
+      http:
+      - api: npcf-policyauthorization
+        method: POST
+        path: /app-sessions
+      stage3:
+        doc: TS 29.514
+        version: 18.13.0
+        clause: 4.2.6
+    Unsubscribe:
+      http:
+      - api: npcf-policyauthorization
+        method: DELETE
+        path: /app-sessions/{appSessionId}/events-subscription
+      stage3:
+        doc: TS 29.514
+        version: 18.13.0
+        clause: 4.2.7
+Npcf_SMPolicyControl:
+  apis:
+  - file: TS29512_Npcf_SMPolicyControl.yaml
+    clause: '5'
+    custom:
+      POST /sm-policies/{smPolicyId}/update: update
+      POST /sm-policies/{smPolicyId}/delete: delete
+    notifications:
+    - name: Policy Update Notification
+      method: POST
+      uri: '{notificationUri}/update'
+      custom: update
+    - name: Request for termination of the policy association
+      method: POST
+      uri: '{notificationUri}/terminate'
+      custom: terminate
+  operations:
+    Create:
+      http:
+      - api: npcf-smpolicycontrol
+        method: POST
+        path: /sm-policies
+      stage3:
+        doc: TS 29.512
+        version: 18.13.0
+        clause: 4.2.2
+    UpdateNotify:
+      http:
+      - api: npcf-smpolicycontrol
+        method: POST
+        path: '{$request.body#/notificationUri}/update'
+        callback: true
+      stage3:
+        doc: TS 29.512
+        version: 18.13.0
+        clause: 4.2.3
+    Delete:
+      http:
+      - api: npcf-smpolicycontrol
+        method: POST
+        path: /sm-policies/{smPolicyId}/delete
+      stage3:
+        doc: TS 29.512
+        version: 18.13.0
+        clause: 4.2.5
+    Update:
+      http:
+      - api: npcf-smpolicycontrol
+        method: POST
+        path: /sm-policies/{smPolicyId}/update
+      stage3:
+        doc: TS 29.512
+        version: 18.13.0
+        clause: 4.2.4
+Npcf_UEPolicyControl:
+  apis:
+  - file: TS29525_Npcf_UEPolicyControl.yaml
+    clause: '5'
+    custom:
+      POST /policies/{polAssoId}/update: update
+    notifications:
+    - name: Policy Update Notification
+      method: POST
+      uri: '{notificationUri}/update'
+      custom: update
+    - name: Request for termination of the UE policy association
+      method: POST
+      uri: '{notificationUri}/terminate'
+      custom: terminate
+  operations:
+    Create:
+      http:
+      - api: npcf-ue-policy-control
+        method: POST
+        path: /policies
+      stage3:
+        doc: TS 29.525
+        version: 18.10.0
+        clause: 4.2.2
+    UpdateNotify:
+      http:
+      - api: npcf-ue-policy-control
+        method: POST
+        path: '{$request.body#/notificationUri}/update'
+        callback: true
+      stage3:
+        doc: TS 29.525
+        version: 18.10.0
+        clause: 4.2.4
+    Delete:
+      http:
+      - api: npcf-ue-policy-control
+        method: DELETE
+        path: /policies/{polAssoId}
+      stage3:
+        doc: TS 29.525
+        version: 18.10.0
+        clause: 4.2.5
+    Update:
+      http:
+      - api: npcf-ue-policy-control
+        method: POST
+        path: /policies/{polAssoId}/update
+      stage3:
+        doc: TS 29.525
+        version: 18.10.0
+        clause: 4.2.3
+Nsmf_EventExposure:
+  apis:
+  - file: TS29508_Nsmf_EventExposure.yaml
+    clause: '5'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Acknowledgement of event notification
+      method: POST
+      uri: '{ackUri}'
+      custom: null
+  operations:
+    Notify:
+      http:
+      - api: nsmf-event-exposure
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.508
+        version: 18.11.0
+        clause: 4.2.2
+    Subscribe:
+      http:
+      - api: nsmf-event-exposure
+        method: POST
+        path: /subscriptions
+      - api: nsmf-event-exposure
+        method: PUT
+        path: /subscriptions/{subId}
+      stage3:
+        doc: TS 29.508
+        version: 18.11.0
+        clause: 4.2.3
+    UnSubscribe:
+      http:
+      - api: nsmf-event-exposure
+        method: DELETE
+        path: /subscriptions/{subId}
+      stage3:
+        doc: TS 29.508
+        version: 18.11.0
+        clause: 4.2.4
+Nsmf_NIDD:
+  apis:
+  - file: TS29542_Nsmf_NIDD.yaml
+    clause: '6.1'
+    custom:
+      POST /pdu-sessions/{pduSessionRef}/deliver: deliver
+  operations:
+    Delivery:
+      http:
+      - api: nsmf-nidd
+        method: POST
+        path: /pdu-sessions/{pduSessionRef}/deliver
+      stage3:
+        doc: TS 29.542
+        version: 18.4.0
+        clause: 5.2.2.2
+Nsmf_PDUSession:
+  apis:
+  - file: TS29502_Nsmf_PDUSession.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /sm-contexts/{smContextRef}/retrieve: retrieve
+      POST /sm-contexts/{smContextRef}/modify: modify
+      POST /sm-contexts/{smContextRef}/release: release
+      POST /sm-contexts/{smContextRef}/send-mo-data: send-mo-data
+      POST /pdu-sessions/{pduSessionRef}/modify: modify
+      POST /pdu-sessions/{pduSessionRef}/release: release
+      POST /pdu-sessions/{pduSessionRef}/retrieve: retrieve
+      POST /pdu-sessions/{pduSessionRef}/transfer-mo-data: transfer-mo-data
+    notifications:
+    - name: SM Context Status Notification
+      method: POST
+      uri: '{smContextStatusUri}
+
+        (NFServiceConsumerprovidedcallbackreference)'
+      custom: null
+  operations:
+    Create:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /pdu-sessions
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.7
+    Update:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /pdu-sessions/{pduSessionRef}/modify
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.8
+    Release:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /pdu-sessions/{pduSessionRef}/release
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.9
+    CreateSMContext:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /sm-contexts
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.2
+      missed: 2
+    UpdateSMContext:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /sm-contexts/{smContextRef}/modify
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.3
+    ReleaseSMContext:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /sm-contexts/{smContextRef}/release
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.4
+    SMContextStatusNotify:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: '{$request.body#/smContextStatusUri}'
+        callback: true
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.5
+    StatusNotify:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: '{$request.body#/vsmfPduSessionUri}'
+        callback: true
+      - api: nsmf-pdusession
+        method: POST
+        path: '{$request.body#/ismfPduSessionUri}'
+        callback: true
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.10
+    SendMOData:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /sm-contexts/{smContextRef}/send-mo-data
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.11
+    TransferMOData:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: /pdu-sessions/{pduSessionRef}/transfer-mo-data
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.12
+    TransferMTData:
+      http:
+      - api: nsmf-pdusession
+        method: POST
+        path: '{$request.body#/vsmfPduSessionUri}/transfer-mt-data'
+        callback: true
+      - api: nsmf-pdusession
+        method: POST
+        path: '{$request.body#/ismfPduSessionUri}/transfer-mt-data'
+        callback: true
+      stage3:
+        doc: TS 29.502
+        version: 18.12.0
+        clause: 5.2.2.13
+Nsmf_TrafficCorrelation:
+  apis:
+  - file: TS29508_Nsmf_EventExposure.yaml
+    clause: '5'
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}'
+      custom: null
+    - name: Acknowledgement of event notification
+      method: POST
+      uri: '{ackUri}'
+      custom: null
+  operations:
+    Notify:
+      http:
+      - api: nsmf-event-exposure
+        method: POST
+        path: '{$request.body#/notifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.508
+        version: 18.11.0
+        clause: 4.2.2
+      via: svc/Nsmf_EventExposure
+Nsmsf_SMService:
+  apis:
+  - file: TS29540_Nsmsf_SMService.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /ue-contexts/{supi}/sendsms: sendsms
+      POST /ue-contexts/{supi}/send-mt-sms: send-mt-sms
+  operations:
+    Activate:
+      http:
+      - api: nsmsf-sms
+        method: PUT
+        path: /ue-contexts/{supi}
+      - api: nsmsf-sms
+        method: PATCH
+        path: /ue-contexts/{supi}
+      stage3:
+        doc: TS 29.540
+        version: 18.5.0
+        clause: 5.2.2.2
+    Deactivate:
+      http:
+      - api: nsmsf-sms
+        method: DELETE
+        path: /ue-contexts/{supi}
+      - api: nsmsf-sms
+        method: PUT
+        path: /ue-contexts/{supi}
+      stage3:
+        doc: TS 29.540
+        version: 18.5.0
+        clause: 5.2.2.3
+    UplinkSMS:
+      http:
+      - api: nsmsf-sms
+        method: POST
+        path: /ue-contexts/{supi}/sendsms
+      stage3:
+        doc: TS 29.540
+        version: 18.5.0
+        clause: 5.2.2.4
+    MtForwardSm:
+      http:
+      - api: nsmsf-sms
+        method: POST
+        path: /ue-contexts/{supi}/send-mt-sms
+      stage3:
+        doc: TS 29.540
+        version: 18.5.0
+        clause: 5.2.2.5
+Ntsctsf_ASTI:
+  apis:
+  - file: TS29565_Ntsctsf_ASTI.yaml
+    clause: '6.3'
+    annex: A.4
+    custom:
+      POST /configurations: retrieve
+      POST /configurations/retrieve: Retrieve
+    notifications:
+    - name: ASTI Notification
+      method: POST
+      uri: '{astiNotifUri}'
+      custom: null
+  operations:
+    Create:
+      http:
+      - api: ntsctsf-asti
+        method: POST
+        path: /configurations
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.4.2.2
+    Update:
+      http:
+      - api: ntsctsf-asti
+        method: PUT
+        path: /configurations/{configId}
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.4.2.3
+    Delete:
+      http:
+      - api: ntsctsf-asti
+        method: DELETE
+        path: /configurations/{configId}
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.4.2.4
+    Get:
+      http:
+      - api: ntsctsf-asti
+        method: POST
+        path: /configurations/retrieve
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.4.2.5
+    UpdateNotify:
+      http:
+      - api: ntsctsf-asti
+        method: POST
+        path: '{$request.body#/astiNotifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.4.2.6
+Ntsctsf_QoSandTSCAssistance:
+  apis:
+  - file: TS29565_Ntsctsf_QoSandTSCAssistance.yaml
+    clause: '6.2'
+    annex: A.3
+    custom:
+      POST /tsc-app-sessions/{appSessionId}/delete: delete
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{notifUri}/notify'
+      custom: notify
+    - name: Termination Request
+      method: POST
+      uri: '{notifUri}/terminate'
+      custom: terminate
+  operations:
+    Create:
+      http:
+      - api: ntsctsf-qos-tscai
+        method: POST
+        path: /tsc-app-sessions
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.3.2.2
+    Update:
+      http:
+      - api: ntsctsf-qos-tscai
+        method: PATCH
+        path: /tsc-app-sessions/{appSessionId}
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.3.2.3
+    Delete:
+      http:
+      - api: ntsctsf-qos-tscai
+        method: POST
+        path: /tsc-app-sessions/{appSessionId}/delete
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.3.2.4
+    Notify:
+      http:
+      - api: ntsctsf-qos-tscai
+        method: POST
+        path: '{$request.body#/notifUri}/notify'
+        callback: true
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.3.2.5
+    Subscribe:
+      http:
+      - api: ntsctsf-qos-tscai
+        method: PUT
+        path: /tsc-app-sessions/{appSessionId}/events-subscription
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.3.2.6
+    Unsubscribe:
+      http:
+      - api: ntsctsf-qos-tscai
+        method: DELETE
+        path: /tsc-app-sessions/{appSessionId}/events-subscription
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.3.2.7
+Ntsctsf_TimeSynchronization:
+  apis:
+  - file: TS29565_Ntsctsf_TimeSynchronization.yaml
+    clause: '6.1'
+    annex: A.2
+    notifications:
+    - name: Time Synchronization Capability Notification
+      method: POST
+      uri: '{subsNotifUri}'
+      custom: null
+    - name: Time Synchronization Configuration Notification
+      method: POST
+      uri: '{configNotifUri}'
+      custom: null
+  operations:
+    ConfigCreate:
+      http:
+      - api: ntsctsf-time-sync
+        method: POST
+        path: /subscriptions/{subscriptionId}/configurations
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.2.2.5
+    ConfigUpdate:
+      http:
+      - api: ntsctsf-time-sync
+        method: PUT
+        path: /subscriptions/{subscriptionId}/configurations/{configurationId}
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.2.2.6
+    ConfigDelete:
+      http:
+      - api: ntsctsf-time-sync
+        method: DELETE
+        path: /subscriptions/{subscriptionId}/configurations/{configurationId}
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.2.2.7
+    ConfigUpdateNotify:
+      http:
+      - api: ntsctsf-time-sync
+        method: POST
+        path: '{configNotifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.2.2.8
+    CapsSubscribe:
+      http:
+      - api: ntsctsf-time-sync
+        method: POST
+        path: /subscriptions
+      - api: ntsctsf-time-sync
+        method: PUT
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.2.2.2
+    CapsUnsubscribe:
+      http:
+      - api: ntsctsf-time-sync
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.2.2.3
+    CapsNotify:
+      http:
+      - api: ntsctsf-time-sync
+        method: POST
+        path: '{subsNotifUri}'
+        callback: true
+      stage3:
+        doc: TS 29.565
+        version: 18.13.0
+        clause: 5.2.2.4
+Nucmf_Provisioning:
+  apis:
+  - file: TS29675_Nucmf_Provisioning.yaml
+    clause: '5'
+  operations:
+    Create:
+      http:
+      - api: nucmf-provisioning
+        method: POST
+        path: /provisionings
+      stage3:
+        doc: TS 29.675
+        version: 18.4.0
+        clause: 4.2.2
+    Delete:
+      http:
+      - api: nucmf-provisioning
+        method: DELETE
+        path: /provisionings/{provisioningId}
+      stage3:
+        doc: TS 29.675
+        version: 18.4.0
+        clause: 4.2.4
+    Update:
+      http:
+      - api: nucmf-provisioning
+        method: PUT
+        path: /provisionings/{provisioningId}
+      - api: nucmf-provisioning
+        method: PATCH
+        path: /provisionings/{provisioningId}
+      stage3:
+        doc: TS 29.675
+        version: 18.4.0
+        clause: 4.2.3
+Nucmf_UECapabilityManagement:
+  apis:
+  - file: TS29673_Nucmf_UERCM.yaml
+    clause: '6.1'
+  operations:
+    Resolve:
+      http:
+      - api: nucmf-uecm
+        method: GET
+        path: /dic-entries
+      - api: nucmf-uecm
+        method: GET
+        path: /dic-entries/{dicEntryId}
+      stage3:
+        doc: TS 29.673
+        version: 18.4.0
+        clause: 5.2.2.2
+    Assign:
+      http:
+      - api: nucmf-uecm
+        method: POST
+        path: /dic-entries
+      stage3:
+        doc: TS 29.673
+        version: 18.4.0
+        clause: 5.2.2.3
+    Subscribe:
+      http:
+      - api: nucmf-uecm
+        method: POST
+        path: /subscriptions
+      stage3:
+        doc: TS 29.673
+        version: 18.4.0
+        clause: 5.2.2.4
+    Unsubscribe:
+      http:
+      - api: nucmf-uecm
+        method: DELETE
+        path: /subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.673
+        version: 18.4.0
+        clause: 5.2.2.5
+    Notify:
+      http:
+      - api: nucmf-uecm
+        method: POST
+        path: '{$request.body#/ucmfNotificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.673
+        version: 18.4.0
+        clause: 5.2.2.6
+Nudm_EventExposure:
+  apis:
+  - file: TS29503_Nudm_EE.yaml
+    clause: '6.4'
+    annex: A.5
+    notifications:
+    - name: Event Occurrence Notification
+      method: POST
+      uri: '{callbackReference}'
+      custom: null
+    - name: Monitoring Revocation Notification
+      method: POST
+      uri: '{secondCallbackRef}'
+      custom: null
+    - name: Data Restoration Notification
+      method: POST
+      uri: '{dataRestorationCallbackUri}'
+      custom: null
+  operations:
+    Subscribe:
+      http:
+      - api: nudm-ee
+        method: POST
+        path: /{ueIdentity}/ee-subscriptions
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.5.2.2
+    Unsubscribe:
+      http:
+      - api: nudm-ee
+        method: DELETE
+        path: /{ueIdentity}/ee-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.5.2.3
+    Notify:
+      http:
+      - api: nudm-ee
+        method: POST
+        path: '{$request.body#/callbackReference}'
+        callback: true
+      - api: nudm-ee
+        method: POST
+        path: '{$request.body#/secondCallbackRef}'
+        callback: true
+      - api: nudm-ee
+        method: POST
+        path: '{$request.body#/dataRestorationCallbackUri}'
+        callback: true
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.5.2.4
+    ModifySubscription:
+      http:
+      - api: nudm-ee
+        method: PATCH
+        path: /{ueIdentity}/ee-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.5.2.5
+Nudm_MT:
+  apis:
+  - file: TS29503_Nudm_MT.yaml
+    clause: '6.7'
+    annex: A.8
+    custom:
+      POST /{supi}/loc-info/provide-loc-info: provide-loc-info
+  operations:
+    ProvideLocationInfo:
+      http:
+      - api: nudm-mt
+        method: POST
+        path: /{supi}/loc-info/provide-loc-info
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.8.2.3
+Nudm_NIDDAuthorisation:
+  apis:
+  - file: TS29503_Nudm_NIDDAU.yaml
+    clause: '6.6'
+    annex: A.7
+    custom:
+      POST /{ueIdentity}/authorize: authorize
+    notifications:
+    - name: Authorization Data Update Notification
+      method: POST
+      uri: '{authUpdateCallbackUri}'
+      custom: null
+  operations:
+    Get:
+      http:
+      - api: nudm-niddau
+        method: POST
+        path: /{ueIdentity}/authorize
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.7.2.2
+Nudm_ParameterProvision:
+  apis:
+  - file: TS29503_Nudm_PP.yaml
+    clause: '6.5'
+    annex: A.6
+  operations:
+    Update:
+      http:
+      - api: nudm-pp
+        method: PATCH
+        path: /{ueId}/pp-data
+      - api: nudm-pp
+        method: PUT
+        path: /{ueId}/pp-data-store/{afInstanceId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.6.2.2
+      missed: 2
+    Create:
+      http:
+      - api: nudm-pp
+        method: PUT
+        path: /5g-vn-groups/{extGroupId}
+      - api: nudm-pp
+        method: PUT
+        path: /{ueId}/pp-data-store/{afInstanceId}
+      - api: nudm-pp
+        method: PUT
+        path: /mbs-group-membership/{extGroupId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.6.2.3
+    Delete:
+      http:
+      - api: nudm-pp
+        method: DELETE
+        path: /5g-vn-groups/{extGroupId}
+      - api: nudm-pp
+        method: DELETE
+        path: /{ueId}/pp-data-store/{afInstanceId}
+      - api: nudm-pp
+        method: DELETE
+        path: /mbs-group-membership/{extGroupId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.6.2.4
+    Get:
+      http:
+      - api: nudm-pp
+        method: GET
+        path: /5g-vn-groups/{extGroupId}
+      - api: nudm-pp
+        method: GET
+        path: /{ueId}/pp-data-store/{afInstanceId}
+      - api: nudm-pp
+        method: GET
+        path: /mbs-group-membership/{extGroupId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.6.2.5
+Nudm_ReportSMDeliveryStatus:
+  apis:
+  - file: TS29503_Nudm_RSDS.yaml
+    clause: '6.9'
+    annex: A.10
+    custom:
+      POST /{ueIdentity}/sm-delivery-status: sm-delivery-status
+  operations:
+    Request:
+      http:
+      - api: nudm-rsds
+        method: POST
+        path: /{ueIdentity}/sm-delivery-status
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.10.2.2
+Nudm_ServiceSpecificAuthorisation:
+  apis:
+  - file: TS29503_Nudm_SSAU.yaml
+    clause: '6.8'
+    annex: A.9
+    custom:
+      POST /{ueIdentity}/{serviceType}/authorize: authorize
+      POST /{ueIdentity}/{serviceType}/remove: remove
+    notifications:
+    - name: Service Specific Data Update Notification
+      method: POST
+      uri: '{authUpdateCallbackUri}'
+      custom: null
+  operations:
+    Create:
+      http:
+      - api: nudm-ssau
+        method: POST
+        path: /{ueIdentity}/{serviceType}/authorize
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.9.2.2
+    UpdateNotify:
+      http:
+      - api: nudm-ssau
+        method: POST
+        path: /{ueIdentity}/{serviceType}/remove
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.9.2.3
+Nudm_SubscriberDataManagement:
+  apis:
+  - file: TS29503_Nudm_SDM.yaml
+    clause: '6.1'
+    annex: A.2
+    custom:
+      POST /{supi}/am-data/update-sor: update-sor
+    notifications:
+    - name: Data Change Notification
+      method: POST
+      uri: '{callbackReference}'
+      custom: null
+    - name: Data Restoration Notification
+      method: POST
+      uri: '{dataRestorationCallbackUri}'
+      custom: null
+  operations:
+    Get:
+      http:
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/nssai
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/am-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/smf-select-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/sm-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/sms-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/sms-mng-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/ue-context-in-smf-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}
+      - api: nudm-sdm
+        method: GET
+        path: /{ueId}/id-translation-result
+      - api: nudm-sdm
+        method: GET
+        path: /shared-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/ue-context-in-smsf-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/trace-data
+      - api: nudm-sdm
+        method: GET
+        path: /group-data/group-identifiers
+      - api: nudm-sdm
+        method: GET
+        path: /{ueId}/lcs-privacy-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/lcs-mo-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/am-data/ecr-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/v2x-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/lcs-bca-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/ue-context-in-amf-data
+      - api: nudm-sdm
+        method: GET
+        path: /shared-data/{sharedDataId}
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/prose-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/uc-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/lcs-subscription-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/ranging-slpos-data
+      - api: nudm-sdm
+        method: GET
+        path: /{supi}/a2x-data
+      - api: nudm-sdm
+        method: GET
+        path: /{ueId}/rangingsl-privacy-data
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.2.2.2
+      missed: 3
+    Notification:
+      http:
+      - api: nudm-sdm
+        method: POST
+        path: '{$request.body#/callbackReference}'
+        callback: true
+      - api: nudm-sdm
+        method: POST
+        path: '{$request.body#/dataRestorationCallbackUri}'
+        callback: true
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.2.2.5
+    Subscribe:
+      http:
+      - api: nudm-sdm
+        method: POST
+        path: /{ueId}/sdm-subscriptions
+      - api: nudm-sdm
+        method: POST
+        path: /shared-data-subscriptions
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.2.2.3
+    Unsubscribe:
+      http:
+      - api: nudm-sdm
+        method: DELETE
+        path: /{ueId}/sdm-subscriptions/{subscriptionId}
+      - api: nudm-sdm
+        method: DELETE
+        path: /shared-data-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.2.2.4
+    Info:
+      http:
+      - api: nudm-sdm
+        method: PUT
+        path: /{supi}/am-data/sor-ack
+      - api: nudm-sdm
+        method: PUT
+        path: /{supi}/am-data/upu-ack
+      - api: nudm-sdm
+        method: PUT
+        path: /{supi}/am-data/subscribed-snssais-ack
+      - api: nudm-sdm
+        method: PUT
+        path: /{supi}/am-data/cag-ack
+      - api: nudm-sdm
+        method: POST
+        path: /{supi}/am-data/update-sor
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.2.2.6
+    ModifySubscription:
+      http:
+      - api: nudm-sdm
+        method: PATCH
+        path: /{ueId}/sdm-subscriptions/{subscriptionId}
+      - api: nudm-sdm
+        method: PATCH
+        path: /shared-data-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.2.2.7
+Nudm_UEAuthentication:
+  apis:
+  - file: TS29503_Nudm_UEAU.yaml
+    clause: '6.3'
+    annex: A.4
+    custom:
+      POST /{supiOrSuci}/security-information/generate-auth-data: generate-auth-data
+      POST /{supi}/hss-security-information/{hssAuthType}/generate-av: generate-av
+      POST /{supi}/gba-security-information/generate-av: generate-av
+      POST /{supiOrSuci}/prose-security-information/generate-av: generate-av
+    notifications:
+    - name: Data Restoration Notification
+      method: POST
+      uri: '{dataRestorationCallbackUri}'
+      custom: null
+  operations:
+    Get:
+      http:
+      - api: nudm-ueau
+        method: POST
+        path: /{supiOrSuci}/security-information/generate-auth-data
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.4.2.2
+      missed: 1
+    GetHssAv:
+      http:
+      - api: nudm-ueau
+        method: POST
+        path: /{supi}/hss-security-information/{hssAuthType}/generate-av
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.4.2.4
+Nudm_UECM:
+  apis:
+  - file: TS29503_Nudm_UECM.yaml
+    clause: '6.2'
+    annex: A.3
+    custom:
+      POST /{ueId}/registrations/send-routing-info-sm: send-routing-info-sm
+      POST /{ueId}/registrations/amf-3gpp-access/dereg-amf: dereg-amf
+      POST /{ueId}/registrations/amf-3gpp-access/pei-update: pei-update
+      POST /{ueId}/registrations/amf-3gpp-access/roaming-info-update: roaming-info-update
+      POST /restore-pcscf: Trigger P-CSCF Restoration
+    notifications:
+    - name: Deregistration Notification
+      method: POST
+      uri: '{deregCallbackUri}'
+      custom: null
+    - name: P-CSCF Restoration Notification
+      method: POST
+      uri: '{pcscfRestorationCallbackUri}'
+      custom: null
+    - name: Data Restoration Notification
+      method: POST
+      uri: '{dataRestorationCallbackUri}'
+      custom: null
+    - name: Stale Check Notification
+      method: POST
+      uri: '{staleCheckCallbackUri}'
+      custom: null
+    - name: Reauth Notification
+      method: POST
+      uri: '{reauthNotifyCallbackUri}'
+      custom: null
+  operations:
+    Registration:
+      http:
+      - api: nudm-uecm
+        method: PUT
+        path: /{ueId}/registrations/smf-registrations/{pduSessionId}
+      - api: nudm-uecm
+        method: PUT
+        path: /{ueId}/registrations/ip-sm-gw
+      - api: nudm-uecm
+        method: PUT
+        path: /{ueId}/registrations/nwdaf-registrations/{nwdafRegistrationId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.3.2.2
+      missed: 4
+    DeregistrationNotification:
+      http:
+      - api: nudm-uecm
+        method: POST
+        path: '{$request.body#/deregCallbackUri}'
+        callback: true
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.3.2.3
+    Deregistration:
+      http:
+      - api: nudm-uecm
+        method: DELETE
+        path: /{ueId}/registrations/smf-registrations/{pduSessionId}
+      - api: nudm-uecm
+        method: DELETE
+        path: /{ueId}/registrations/ip-sm-gw
+      - api: nudm-uecm
+        method: DELETE
+        path: /{ueId}/registrations/nwdaf-registrations/{nwdafRegistrationId}
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.3.2.4
+      missed: 4
+    Get:
+      http:
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/amf-3gpp-access
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/amf-non-3gpp-access
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/smsf-3gpp-access
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/smsf-non-3gpp-access
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/smf-registrations/{pduSessionId}
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/location
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/ip-sm-gw
+      - api: nudm-uecm
+        method: GET
+        path: /{ueId}/registrations/nwdaf-registrations
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.3.2.5
+      missed: 1
+    Update:
+      http:
+      - api: nudm-uecm
+        method: PATCH
+        path: /{ueId}/registrations/nwdaf-registrations/{nwdafRegistrationId}
+      - api: nudm-uecm
+        method: PATCH
+        path: /{ueId}/registrations/smf-registrations/{pduSessionId}
+      - api: nudm-uecm
+        method: PATCH
+        path: /{ueId}/registrations/smsf-3gpp-access
+      - api: nudm-uecm
+        method: PATCH
+        path: /{ueId}/registrations/smsf-non-3gpp-access
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.3.2.6
+      missed: 2
+    SendRoutingInfoForSM:
+      http:
+      - api: nudm-uecm
+        method: POST
+        path: /{ueId}/registrations/send-routing-info-sm
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.3.2.13
+    AMFDeregistration:
+      http:
+      - api: nudm-uecm
+        method: POST
+        path: /{ueId}/registrations/amf-3gpp-access/dereg-amf
+      stage3:
+        doc: TS 29.503
+        version: 18.13.0
+        clause: 5.3.2.9
+Nudm_UEIdentifier:
+  apis:
+  - file: TS29503_Nudm_UEID.yaml
+    clause: '6.10'
+    annex: A.11
+    custom:
+      POST /deconceal: Deconceal
+Nudr_DataManagement:
+  apis:
+  - file: TS29504_Nudr_DR.yaml
+    clause: '6.1'
+    annex: A.2
+  operations:
+    Notify:
+      http:
+      - api: nudr-dr
+        method: POST
+        path: '{$request.body#/callbackReference}'
+        callback: true
+      stage3:
+        doc: TS 29.504
+        version: 18.13.0
+        clause: 5.2.2.8
+Nudr_GroupIDmap:
+  apis:
+  - file: TS29504_Nudr_GroupIDmap.yaml
+    clause: '6.2'
+    annex: A.3
+Nudsf_Timer:
+  apis:
+  - file: TS29598_Nudsf_Timer.yaml
+    clause: '6.2'
+    annex: A.3
+  operations:
+    Start:
+      http:
+      - api: nudsf-timer
+        method: PUT
+        path: /{realmId}/{storageId}/timers/{timerId}
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.3.2.2
+    Update:
+      http:
+      - api: nudsf-timer
+        method: PATCH
+        path: /{realmId}/{storageId}/timers/{timerId}
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.3.2.3
+    Notify:
+      http:
+      - api: nudsf-timer
+        method: POST
+        path: '{$request.body#/callbackReference}'
+        callback: true
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.3.2.6
+    Stop:
+      http:
+      - api: nudsf-timer
+        method: DELETE
+        path: /{realmId}/{storageId}/timers
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.3.2.4
+      missed: 1
+    Search:
+      http:
+      - api: nudsf-timer
+        method: GET
+        path: /{realmId}/{storageId}/timers
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.3.2.5
+Nudsf_UnstructuredDataManagement:
+  apis:
+  - file: TS29598_Nudsf_DataRepository.yaml
+    clause: '6.1'
+    annex: A.2
+  operations:
+    Query:
+      http:
+      - api: nudsf-dr
+        method: GET
+        path: /{realmId}/{storageId}/records/{recordId}
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.2.2.2
+      missed: 3
+    Create:
+      http:
+      - api: nudsf-dr
+        method: PUT
+        path: /{realmId}/{storageId}/records/{recordId}
+      - api: nudsf-dr
+        method: PUT
+        path: /{realmId}/{storageId}/records/{recordId}/blocks/{blockId}
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.2.2.3
+      missed: 1
+    Delete:
+      http:
+      - api: nudsf-dr
+        method: DELETE
+        path: /{realmId}/{storageId}/records/{recordId}
+      - api: nudsf-dr
+        method: DELETE
+        path: /{realmId}/{storageId}/records/{recordId}/blocks/{blockId}
+      - api: nudsf-dr
+        method: DELETE
+        path: /{realmId}/{storageId}/meta-schemas/{schemaId}
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.2.2.5
+    Update:
+      http:
+      - api: nudsf-dr
+        method: PUT
+        path: /{realmId}/{storageId}/records/{recordId}
+      - api: nudsf-dr
+        method: PUT
+        path: /{realmId}/{storageId}/records/{recordId}/blocks/{blockId}
+      - api: nudsf-dr
+        method: PATCH
+        path: /{realmId}/{storageId}/records/{recordId}
+      - api: nudsf-dr
+        method: PUT
+        path: /{realmId}/{storageId}/meta-schemas/{schemaId}
+      stage3:
+        doc: TS 29.598
+        version: 18.7.0
+        clause: 5.2.2.4
+      missed: 2
+Nupf_EventExposure:
+  apis:
+  - file: TS29564_Nupf_EventExposure.yaml
+    clause: '6.1'
+    annex: A.2
+    notifications:
+    - name: Event Notification
+      method: POST
+      uri: '{eventNotificationUri}(ThisURIiseitherprovidedbyNFserviceconsumerviaNupfinterface,oritisprovidedviaN4interfaceduringtheprovisioningofSessionReportingRule)'
+      custom: null
+  operations:
+    Notify:
+      http:
+      - api: nupf-ee
+        method: POST
+        path: '{eventNotificationUri}'
+        callback: true
+      stage3:
+        doc: TS 29.564
+        version: 18.7.0
+        clause: 5.2.2.3
+    Subscribe:
+      http:
+      - api: nupf-ee
+        method: POST
+        path: /ee-subscriptions
+      - api: nupf-ee
+        method: PATCH
+        path: /ee-subscriptions/{subscriptionId}
+      - api: nupf-ee
+        method: DELETE
+        path: /ee-subscriptions/{subscriptionId}
+      stage3:
+        doc: TS 29.564
+        version: 18.7.0
+        clause: 5.2.2.2
+Nupf_GetUEPrivateIPaddrAndIdentifiers:
+  apis:
+  - file: TS29564_Nupf_GetUEPrivateIPaddrAndIdentifiers.yaml
+    clause: '6.2'
+    annex: A.3

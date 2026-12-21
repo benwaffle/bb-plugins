@@ -1,11 +1,11 @@
 ---
 name: telecom-ref
-description: "Look up 3GPP Rel-18 Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, PFCP (Sxa/Sxb/Sxc/N4/N4mb) message types, IE tables, IE types, cause values, and the header, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services as REST APIs (producer, consumers, operations, base URI, HTTP method and path of every resource, operationIds, bodies, parameters, every response status, schema contents, callbacks, and which method and path each stage-2 operation uses), and protocols with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
+description: "Look up 3GPP Diameter AVP and command codes, flag rules, message formats (ABNF), applications, GTPv2-C, GTPv1-C, and GTPv1-U message types, IE tables, IE types, cause values, extension headers, and header layouts, PFCP (Sxa/Sxb/Sxc/N4/N4mb) message types, IE tables, IE types, cause values, and the header, EPC/CUPS/IMS/5GC interfaces, network functions, 5GC SBI services as REST APIs (producer, consumers, operations, base URI, HTTP method and path of every resource, operationIds, bodies, parameters, every response status, schema contents, callbacks, and which method and path each stage-2 operation uses, from the REL-19 OpenAPI files), and protocols (Rel-18 for everything but the SBI APIs) with the telecom_ref_lookup tool or bb telecom-ref, instead of recalling them from memory. Also reads the EPC, 5GC, interworking, IMS, and roaming architecture diagrams as text."
 ---
 
 # Telecom reference
 
-The telecom-ref plugin bundles a 3GPP Release 18 reference built from public
+The telecom-ref plugin bundles a 3GPP reference built from public
 IANA, IETF, and 3GPP sources: every IANA and TS 29.230 Diameter application,
 command, and AVP, every GTP message, IE type, cause value, and extension
 header of TS 29.274 (GTPv2-C, with the Sv messages of TS 29.280), TS 29.060
@@ -83,10 +83,13 @@ bb telecom-ref diagram show <diagram id> [--json]
 
 ## SBI
 
-Each SBI service entry carries the HTTP API its stage-3 spec defines, read
-from the OpenAPI file in that spec's 3GPP archive zip at the cited version
-(the API section names the file, its API version, the spec clause, and the
-annex).
+Each SBI service entry carries the HTTP APIs that implement it, read from
+the OpenAPI files of the 3GPP forge repository `all/5G_APIs` at release
+REL-19, commit `e4979d6e1d0d181b5a97cc4732855128a1772e64`: the same files the
+plugin's API docs page shows (the API section names the release, the file,
+its API version, the spec clause, and the annex). Diameter, GTP, PFCP, the
+interfaces, the network functions, and the stage-2 service operations,
+producers, and consumers are Rel-18.
 
 - Compact output (the default) prints, per API, the base URI
   (`{apiRoot}/nudm-sdm/v2`, TS 29.501 §4.4.1) and a table of every method
@@ -108,8 +111,9 @@ annex).
   opens nested schemas several levels. A schema name (`SmContextCreateData`,
   `AccessType`) prints its attributes, types, required fields, enums, limits,
   and the operations that use it; the OpenAPI files' own descriptions are used.
-- A stage-2 operation is mapped only where its stage-3 clause names the
-  resource, custom operation, URI, or callback. An unmapped operation is
+- A stage-2 operation is mapped only where its Rel-18 stage-3 clause names
+  the resource, custom operation, URI, or callback and that method and path
+  are still in the REL-19 file. An unmapped operation is
   listed as such; do not infer its method and path from the API table. Most
   NEF northbound services (TS 29.522) are unmapped because that spec
   describes them by procedure.

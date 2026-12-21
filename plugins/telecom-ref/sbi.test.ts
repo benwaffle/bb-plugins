@@ -29,7 +29,7 @@ describe("SBI service APIs", () => {
     const [api] = service("Nudm_SubscriberDataManagement").apis;
     expect(api).toMatchObject({ name: "nudm-sdm", version: "v2", baseUri: "{apiRoot}/nudm-sdm/v2", file: "TS29503_Nudm_SDM.yaml" });
     expect(api?.spec).toMatchObject({ doc: "TS 29.503", clause: "6.1" });
-    expect(api?.fileVersion).toMatch(/^18\.\d+\.\d+$/);
+    expect(api?.fileVersion).toMatch(/^19\.\d+\.\d+$/);
     const nssai = api?.operations.find((op) => op.path === "/{supi}/nssai" && op.method === "GET");
     expect(nssai).toMatchObject({ operationId: "GetNSSAI", success: ["200"], response: ["Nssai"], custom: null });
   });
@@ -102,7 +102,7 @@ describe("SBI operation lookups", () => {
 
   it("prints a compact method and path table for a service and its full rows on request", () => {
     const compact = lookup(dataset, { query: "Nudm_SDM" }, "telecom-ref");
-    expect(compact).toContain("API nudm-sdm v2: {apiRoot}/nudm-sdm/v2 (TS29503_Nudm_SDM.yaml");
+    expect(compact).toContain("API nudm-sdm v2: {apiRoot}/nudm-sdm/v2 (5G_APIs REL-19 TS29503_Nudm_SDM.yaml");
     expect(compact).toContain("| GET | `/{supi}/nssai` | Get | retrieve a UE's subscribed NSSAI |");
     expect(compact).toContain("Callbacks, producer to consumer: POST {$request.body#/callbackReference}");
     expect(compact).not.toContain("operationId");
@@ -149,7 +149,7 @@ describe("SBI operation lookups", () => {
     const output = lookup(dataset, { query: "POST nsmf-pdusession /sm-contexts" }, "telecom-ref");
     expect(output).toContain("Request body (required):");
     expect(output).toContain("multipart/related");
-    expect(output).toMatch(/SmContextCreateData \(TS 29\.502 V18[^)]*TS29502_Nsmf_PDUSession\.yaml\): object/);
+    expect(output).toMatch(/SmContextCreateData \(TS 29\.502 V19[^)]*TS29502_Nsmf_PDUSession\.yaml\): object/);
     expect(output).toMatch(/- servingNfId: NfInstanceId[^\n]*, required/);
     expect(output).toMatch(/- unauthenticatedSupi: boolean \[default false\]/);
     expect(output).toMatch(/- sNssai: Snssai/);
@@ -230,25 +230,13 @@ describe("service page", () => {
     panel = captured.navPanels[0]!;
   });
 
-  it("shows each operation's HTTP mapping and opens an API row's details", () => {
+  it("shows each stage-2 operation's HTTP mapping and leaves the API itself to the API docs page", () => {
     const view = renderSlot(panel, { subPath: "svc/Nnrf_NFDiscovery" });
-    expect(view.getByText("HTTP API · nnrf-disc v1 · 6")).toBeTruthy();
-    expect(view.getByText("{apiRoot}/nnrf-disc/v1")).toBeTruthy();
-    const row = view.getByText("Search a collection of NF Instances").closest("tr");
-    expect(row).toBeTruthy();
-    fireEvent.click(row!);
-    expect(view.getByText("SearchNFInstances")).toBeTruthy();
-    expect(view.getByText("Responses")).toBeTruthy();
-    expect(view.getAllByText(/target-nf-type \(query, required\)/).length).toBeGreaterThan(0);
-    expect(view.getAllByText("Schema contents").length).toBeGreaterThan(0);
-    view.unmount();
-  });
-
-  it("filters a large API", () => {
-    const view = renderSlot(panel, { subPath: "svc/Nudm_SubscriberDataManagement" });
-    fireEvent.change(view.getByRole("searchbox", { name: "Filter nudm-sdm operations" }), { target: { value: "sor-ack" } });
-    expect(view.getAllByText("/{supi}/am-data/sor-ack").length).toBeGreaterThan(0);
-    expect(view.queryByText("retrieve a UE's subscribed NSSAI")).toBeNull();
+    expect(view.getByRole("heading", { name: /^Operations/ })).toBeTruthy();
+    expect(view.getAllByRole("button", { name: "/nf-instances" }).length).toBeGreaterThan(0);
+    expect(view.getByRole("button", { name: "nnrf-disc v1" })).toBeTruthy();
+    expect(view.queryByText("{apiRoot}/nnrf-disc/v1")).toBeNull();
+    expect(view.queryByText("Schema contents")).toBeNull();
     view.unmount();
   });
 

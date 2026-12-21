@@ -124,3 +124,54 @@ describe("API docs routes and messages", () => {
     expect(parseApiDocsMessage("index")).toBeNull();
   });
 });
+
+describe("the SBI lookup data and the API docs archive", () => {
+  it("are read from the same 5G_APIs release and commit", async () => {
+    const manifest = await docs.manifest();
+    expect(bundledDataset().meta.sbi).toEqual({ repository: manifest.source, release: manifest.release, commit: manifest.commit });
+  });
+
+  it("describe every API with the same operations, operationIds, and version", async () => {
+    const dataset = bundledDataset();
+    const METHODS = ["get", "put", "post", "patch", "delete", "head", "options"];
+    const checked = new Set<string>();
+    for (const entity of dataset.byId.values()) {
+      if (entity.kind !== "svc") continue;
+      for (const api of entity.apis) {
+        const doc = JSON.parse((await docs.spec(apiDocsSpecName(api.file))) ?? "null") as {
+          info: { version: string };
+          paths: Record<string, Record<string, { operationId?: string; tags?: string[] }>>;
+        } | null;
+        expect(doc, api.file).not.toBeNull();
+        if (!doc) continue;
+        expect(api.apiVersion, api.file).toBe(doc.info.version);
+        const archive = Object.entries(doc.paths).flatMap(([path, item]) =>
+          METHODS.filter((method) => item[method]).map((method) => `${method.toUpperCase()} ${path} ${item[method]!.operationId ?? ""} ${item[method]!.tags?.[0] ?? ""}`),
+        );
+        const lookup = api.operations.map((op) => `${op.method} ${op.path} ${op.operationId ?? ""} ${op.tag ?? ""}`);
+        expect(lookup.sort(), api.file).toEqual(archive.sort());
+        checked.add(api.file);
+      }
+    }
+    expect(checked.size).toBe(122);
+  });
+
+  it("define each named schema in the file the archive bundles it from", async () => {
+    const { schemas } = bundledDataset().components;
+    const byFile = new Map<string, string[]>();
+    for (const key of Object.keys(schemas)) {
+      const [file, name] = key.split("#") as [string, string];
+      if (/[/.[{~?]/.test(name)) continue;
+      byFile.set(file, [...(byFile.get(file) ?? []), name]);
+    }
+    let checked = 0;
+    for (const [file, names] of byFile) {
+      const doc = JSON.parse((await docs.spec(apiDocsSpecName(file))) ?? "null") as { components?: { schemas?: Record<string, unknown> } } | null;
+      expect(doc, file).not.toBeNull();
+      const bundled = doc?.components?.schemas ?? {};
+      expect(names.filter((name) => !(name in bundled)), file).toEqual([]);
+      checked += names.length;
+    }
+    expect(checked).toBeGreaterThan(2000);
+  });
+});
