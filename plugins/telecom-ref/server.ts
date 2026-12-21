@@ -1,6 +1,8 @@
 import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { rpcContract } from "./contract";
 import { bundledDataset, entityKind, GTP_VERSIONS, KINDS, type Dataset } from "./dataset";
+import { docsStore } from "./docs-archive";
 import { DIAGRAMS, diagramById, diagramRefsText, diagramText, roamingRoles } from "./diagrams";
 import { resolveResponse, schemaLines, SCHEMA_BRIEF, SCHEMA_FULL } from "./schema";
 import { API_ROW_LIMIT, apiRows, apiTable, DETAIL_MATCH_LIMIT, matchOperations, operationDetail, operationsUsing, type OperationMatch } from "./api";
@@ -188,6 +190,14 @@ export function lookup(dataset: Dataset, input: LookupInput, pluginId: string): 
 
 export default function plugin(bb: BbPluginApi): void {
   const dataset = bundledDataset();
+  const docs = docsStore();
+
+  bb.rpc.register(rpcContract, {
+    docsManifest: () => docs.manifest(),
+    docsSpec: async ({ name }) => ({ doc: await docs.spec(name) }),
+    docsShell: () => docs.shell(),
+    docsScalar: async () => ({ source: await docs.scalar() }),
+  });
 
   bb.agents.registerTool({
     name: TOOL_NAME,

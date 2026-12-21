@@ -7,6 +7,8 @@ import {
   type ExperimentalPageTitle,
   type PluginNavPanelProps,
 } from "@get-bb/plugin-sdk/app";
+import { API_DOCS_RELEASE, apiDocsSubPath } from "./api-docs";
+import { ApiDocsPage, OpenApiDocsButton } from "./api-docs-page";
 import { bundledDataset, entityInterfaces, entityShortName, entityTitle, KIND_LABELS, KINDS, type Dataset } from "./dataset";
 import { DetailPage } from "./detail";
 import { DiagramPage } from "./diagram-page";
@@ -238,14 +240,17 @@ function SearchPage({ dataset, routeQuery }: { dataset: Dataset; routeQuery: str
         <div className="mx-auto w-full max-w-4xl">
           <div className="flex items-center justify-between gap-3">
             <h1 className="text-xl font-semibold tracking-tight text-foreground">Telecom reference</h1>
-            <button
-              type="button"
-              onClick={() => navigate.toPluginPanel(PANEL_PATH, { subPath: diagramSubPath(groupLeaders()[0]!.id) })}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-[background-color,color] duration-150 hover:bg-foreground/[0.05] hover:text-foreground"
-            >
-              <Icon name="Map" className="size-3.5" aria-hidden />
-              Architecture diagrams
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => navigate.toPluginPanel(PANEL_PATH, { subPath: diagramSubPath(groupLeaders()[0]!.id) })}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-[background-color,color] duration-150 hover:bg-foreground/[0.05] hover:text-foreground"
+              >
+                <Icon name="Map" className="size-3.5" aria-hidden />
+                Architecture diagrams
+              </button>
+              <OpenApiDocsButton label="5G API docs" release={API_DOCS_RELEASE} />
+            </div>
           </div>
           <p className="mt-0.5 text-[13px] text-muted-foreground">
             3GPP Release {dataset.meta.release} Diameter, EPC, and 5GC, built {dataset.meta.built}
@@ -334,6 +339,8 @@ function ReferencePanel({ subPath }: PluginNavPanelProps) {
       return <DetailPage dataset={dataset} id={route.id} />;
     case "diagram":
       return <DiagramPage dataset={dataset} id={route.id} focus={route.focus} />;
+    case "apidocs":
+      return <ApiDocsPage spec={route.spec} anchor={route.anchor} />;
     case "search":
       return <SearchPage dataset={dataset} routeQuery={route.query} />;
   }
@@ -419,6 +426,11 @@ function ReferenceSidebar({ subPath }: PluginNavPanelProps) {
             onClick={() => navigate.toPluginPanel(PANEL_PATH, { subPath: diagramSubPath(diagram.id) })}
           />
         ))}
+        <FacetButton
+          active={route.kind === "apidocs"}
+          label={`5G API docs · ${API_DOCS_RELEASE}`}
+          onClick={() => navigate.toPluginPanel(PANEL_PATH, { subPath: apiDocsSubPath() })}
+        />
       </div>
       {view.recent.length > 0 ? (
         <div className="space-y-0.5">
@@ -449,6 +461,10 @@ function ReferenceSidebar({ subPath }: PluginNavPanelProps) {
 /** The entry's short name after the panel title on detail pages. */
 function usePageTitle({ subPath }: PluginNavPanelProps): ExperimentalPageTitle | null {
   const route = parseSubPath(subPath);
+  if (route.kind === "apidocs") {
+    const title = route.spec ? `${route.spec} · API docs` : "3GPP 5G API docs";
+    return { title, windowTitle: `${title} · Telecom reference` };
+  }
   if (route.kind === "diagram") {
     const diagram = diagramById(route.id ?? "") ?? groupLeaders()[0];
     if (!diagram) return null;
@@ -484,6 +500,11 @@ export default definePluginApp((app) => {
     id: "diagrams",
     title: "Telecom reference: architecture diagrams (EPC, 5GC, IMS, roaming)",
     run: () => getWindowNavigate()?.toPluginPanel(PANEL_PATH, { subPath: diagramSubPath(groupLeaders()[0]!.id) }),
+  });
+  app.commands.register({
+    id: "api-docs",
+    title: `Telecom reference: full 3GPP 5G API docs (${API_DOCS_RELEASE})`,
+    run: () => getWindowNavigate()?.toPluginPanel(PANEL_PATH, { subPath: apiDocsSubPath() }),
   });
   app.commands.register({
     id: "lookup-selection",

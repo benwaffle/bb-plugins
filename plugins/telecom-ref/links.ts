@@ -1,13 +1,16 @@
+import { API_DOCS_PREFIX } from "./api-docs";
 import type { SpecRef } from "./types";
 
 /**
  * What a panel subPath shows: the search page with its query ("" at the panel
- * root), one entity, or an architecture diagram with the entity picked in it.
+ * root), one entity, an architecture diagram with the entity picked in it, or
+ * the full API docs at their index, one spec, or an anchor in a spec.
  */
 export type PanelRoute =
   | { kind: "search"; query: string }
   | { kind: "entity"; id: string }
-  | { kind: "diagram"; id: string | null; focus: string | null };
+  | { kind: "diagram"; id: string | null; focus: string | null }
+  | { kind: "apidocs"; spec: string | null; anchor: string | null };
 
 const QUERY_PREFIX = "q/";
 const DIAGRAM_PREFIX = "diagram";
@@ -19,6 +22,10 @@ export function parseSubPath(subPath: string): PanelRoute {
     const [, id, ...focus] = path.split("/");
     return { kind: "diagram", id: id || null, focus: focus.length > 0 ? focus.join("/") : null };
   }
+  if (path === API_DOCS_PREFIX || path.startsWith(`${API_DOCS_PREFIX}/`)) {
+    const [, spec, ...anchor] = path.split("/").map(decodeSegment);
+    return { kind: "apidocs", spec: spec || null, anchor: anchor.length > 0 ? anchor.join("/") : null };
+  }
   if (path.startsWith(QUERY_PREFIX)) {
     try {
       return { kind: "search", query: decodeURIComponent(path.slice(QUERY_PREFIX.length)) };
@@ -27,6 +34,14 @@ export function parseSubPath(subPath: string): PanelRoute {
     }
   }
   return { kind: "entity", id: path };
+}
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 export function querySubPath(query: string): string {
