@@ -301,7 +301,7 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
     setReveal(!reveal);
   };
   return (
-    <div ref={setAnchor} className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
+    <div ref={setAnchor} className="flex items-center gap-2 border-b border-border bg-background px-4 py-1.5 text-xs text-muted-foreground shadow-sm">
       <style>{`${PANE_CSS}\n${MOTION_CSS}`}</style>
       <Icon name="EyeOff" className="size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">
