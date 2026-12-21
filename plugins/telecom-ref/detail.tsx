@@ -26,7 +26,7 @@ import type {
   ProtocolEntity,
   ServiceEntity,
 } from "./types";
-import { OperationHttpCell, ServiceApis } from "./api-section";
+import { OperationHttpCell, ServiceApiLinks, ServiceApiNotes } from "./service-apis";
 import { CodeBadge, EntityLink, KindBadge, SECTION_HEADING, SpecPill } from "./ui";
 import { openSearch, rememberRecent } from "./view";
 
@@ -447,12 +447,7 @@ function serviceBody(entity: ServiceEntity, dataset: Dataset): Body {
           rows={[
             ["Producer", <EntityLink id={entity.producer} dataset={dataset} />],
             ["Also called", entity.aliases.length > 0 ? entity.aliases.join(", ") : null],
-            [
-              "API",
-              entity.apis.length > 0 ? (
-                <span className="font-mono text-[13px]">{entity.apis.map((api) => `${api.name ?? api.file}${api.version ? ` ${api.version}` : ""}`).join(", ")}</span>
-              ) : null,
-            ],
+            ["API", entity.apis.length > 0 ? <ServiceApiLinks entity={entity} /> : null],
           ]}
         />
         {entity.operations.length > 0 ? (
@@ -472,7 +467,7 @@ function serviceBody(entity: ServiceEntity, dataset: Dataset): Body {
                     <td className={`${TD} font-mono text-[13px]`}>{operation.name}</td>
                     <td className={`${TD} text-muted-foreground`}>{operation.semantics ?? "—"}</td>
                     <td className={TD}>
-                      <OperationHttpCell operation={operation} />
+                      <OperationHttpCell entity={entity} operation={operation} dataset={dataset} />
                       {operation.stage3 ? (
                         <div className="mt-1">
                           <SpecPill spec={operation.stage3} />
@@ -493,7 +488,7 @@ function serviceBody(entity: ServiceEntity, dataset: Dataset): Body {
             ) : null}
           </Section>
         ) : null}
-        <ServiceApis entity={entity} dataset={dataset} />
+        <ServiceApiNotes entity={entity} dataset={dataset} />
       </>
     ),
     links: [

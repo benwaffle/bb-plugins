@@ -1,9 +1,9 @@
 {
   "name": "bb-plugin-telecom-ref",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "A searchable 3GPP Rel-18 telecom reference: Diameter applications, commands, and AVPs, GTP messages, IEs, causes, and extension headers, PFCP messages, IEs, and causes, EPC, CUPS, IMS, and 5GC interfaces, network functions, SBI services with their HTTP APIs (methods, paths, operationIds, parameters, responses, schemas, and the stage-2 operations they carry), and protocols, with cross-links and spec references. Also the full 3GPP 5G API docs (REL-19 OpenAPI, browsable offline in a sandboxed Scalar viewer).",
+  "description": "A searchable 3GPP telecom reference: Rel-18 Diameter applications, commands, and AVPs, GTP messages, IEs, causes, and extension headers, PFCP messages, IEs, and causes, EPC, CUPS, IMS, and 5GC interfaces, network functions, SBI services with their REL-19 HTTP APIs (methods, paths, operationIds, parameters, responses, schemas, and the stage-2 operations they carry), and protocols, with cross-links and spec references, and the full 3GPP 5G API docs (REL-19 OpenAPI, browsable offline in a sandboxed Scalar viewer).",
   "license": "MIT",
   "author": "Ben Iofel",
   "homepage": "https://github.com/benwaffle/bb-plugins/tree/main/plugins/telecom-ref#readme",
@@ -31,7 +31,7 @@
   },
   "bb": {
     "name": "Telecom reference",
-    "description": "Search 3GPP Rel-18 Diameter applications, commands, and AVPs, GTP messages, IEs, causes, and extension headers, PFCP messages, IEs, and causes, EPC, CUPS, IMS, and 5GC interfaces, network functions, SBI services with their HTTP APIs (methods, paths, operationIds, parameters, responses, schemas, and the stage-2 operations they carry), and protocols, with cross-links and spec references. Browse the full 3GPP 5G API docs (REL-19) offline.",
+    "description": "Search 3GPP Rel-18 Diameter applications, commands, and AVPs, GTP messages, IEs, causes, and extension headers, PFCP messages, IEs, and causes, EPC, CUPS, IMS, and 5GC interfaces, network functions, and protocols, and SBI services with their REL-19 HTTP APIs (methods, paths, operationIds, parameters, responses, schemas, and the stage-2 operations they carry), with cross-links and spec references. Browse the full 3GPP 5G API docs (REL-19) offline.",
     "branding": {
       "icon": "FileText"
     },
@@ -52,7 +52,7 @@
     "dataset.ts",
     "detail.tsx",
     "api.ts",
-    "api-section.tsx",
+    "service-apis.tsx",
     "format.ts",
     "kinds.ts",
     "links.ts",

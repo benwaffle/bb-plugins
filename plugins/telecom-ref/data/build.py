@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["python-docx>=1.1", "pyyaml>=6", "olefile>=0.47"]
+# dependencies = ["python-docx>=1.1", "pyyaml>=6", "brotli>=1.1"]
 # ///
 """Builds the telecom-ref dataset from public IANA, IETF, and 3GPP sources.
 
@@ -15,11 +15,10 @@ Downloads (cached under data/.cache/):
     (GTPv1-C), for message, IE, cause, and extension header tables.
   - The newest Rel-18 version of TS 29.244 (PFCP) from the same archive, for
     its message, IE, and cause tables.
-  - For each SBI service, the zip of its stage-3 spec from the 3GPP archive at
-    the version the dataset cites (the newest Rel-18 one when none is cited),
-    plus TS 29.122, TS 29.505, and TS 29.519. Their OpenAPI files give each
-    API's resources, methods, operationIds, and callbacks, and their Word
-    documents map the stage-2 operations to them (sbi.py, specdoc.py).
+
+Reads the SBI services' OpenAPI files from the 3GPP forge 5G_APIs checkout that
+tools/api-docs/build.sh makes, at the release and commit api-docs/specs.jsonl.br
+is built from (sbi.py), and data/curated/sbi.yaml for what the files do not say.
 
 Merges curated YAML under data/curated/ (applications, interfaces, network
 functions, and per-spec descriptions), computes reverse cross-links, writes
@@ -36,7 +35,7 @@ Word 97 specs a full build reads.
 
 `--only sbi` rebuilds only the SBI services' APIs and operation mappings and the
 protocol entries (from protocols.yaml) on top of the committed data/*.json. It
-reads Word 97 documents itself (specdoc.py), so it runs anywhere.
+needs only the 5G_APIs checkout (`--forge`), no downloads.
 """
 
 from __future__ import annotations
@@ -45,7 +44,6 @@ import argparse
 import csv
 import io
 import json
-import pickle
 import re
 import subprocess
 import sys
@@ -56,13 +54,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+import brotli
 import docx
 import yaml
 
 import gtp
 import pfcp
 import sbi
-import specdoc
 from parse import (
     SERVICE_NAME,
     CommandFormat,
@@ -249,6 +247,8 @@ class Model:
     sbi_schemas: dict = field(default_factory=dict)
     sbi_responses: dict = field(default_factory=dict)
     sbi_files: dict = field(default_factory=dict)
+    # The 5G_APIs repository, release, and commit the SBI APIs are read from; written to meta.sbi.
+    sbi_source: dict = field(default_factory=dict)
 
 
 def ref(doc: str, model: Model, clause: str | None = None) -> dict:
@@ -613,48 +613,6 @@ def load_pfcp(model: Model, offline: bool) -> None:
     print(f"  TS {PFCP_SPEC} V{source.version}", file=sys.stderr)
 
 
-# Specs the SBI APIs need besides the services' own stage-3 specs: TS 29.122 for the NEF northbound APIs
-# TS 29.522 reuses, and TS 29.505 and TS 29.519, whose files TS29504_Nudr_DR.yaml takes its paths from.
-# The SBI protocol notes in protocols.yaml also cite TS 29.500, TS 29.501, TS 29.573, and TS 33.501.
-SBI_EXTRA_SPECS = ("TS 29.122", "TS 29.505", "TS 29.519", "TS 29.500", "TS 29.501", "TS 29.573", "TS 33.501")
-# Specs whose OpenAPI files the APIs' schemas refer to (TS 29.571 holds the common data types). Only their YAML is read.
-SBI_LIBRARY_SPECS = ("TS 29.571", "TS 26.510", "TS 29.544", "TS 29.580", "TS 29.532", "TS 29.555", "TS 29.577", "TS 29.309",
-                     "TS 26.512", "TS 26.517", "TS 26.532", "TS 28.538", "TS 28.541", "TS 28.623")
-# Bumped when specdoc.py reads documents differently, so cached parses are redone.
-SPECDOC_CACHE = "specdoc-1"
-B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
-
-
-def spec_zip(doc: str, version: str | None, offline: bool) -> tuple[Path, str, str]:
-    """A spec's zip from the 3GPP archive: the given version, or the newest Rel-18 one."""
-    number = doc.removeprefix("TS ")
-    folder = SPEC_ARCHIVE.format(series=number.split(".")[0], number=number)
-    if version is None:
-        listing = fetch(folder, CACHE / f"archive-{number}-listing.html", offline).read_text("utf-8", "replace")
-        names = sorted(set(re.findall(rf"\b{number.replace('.', '')}-{B36[RELEASE]}[0-9a-z]{{2}}\.zip", listing)))
-        if not names:
-            raise SystemExit(f"no Rel-{RELEASE} version of {doc} in {folder}")
-        name = names[-1]
-    else:
-        name = f"{number.replace('.', '')}-{''.join(B36[int(x)] for x in version.split('.'))}.zip"
-    url = folder + name
-    return fetch(url, CACHE / "3gpp" / name, offline), spec_version(name), url
-
-
-def spec_document(path: Path) -> specdoc.SpecDoc:
-    """The Word parts of a spec zip (cover page left out), read once and cached."""
-    cached = CACHE / SPECDOC_CACHE / f"{path.stem}.pickle"
-    if cached.exists():
-        return pickle.loads(cached.read_bytes())
-    target = CACHE / SPECDOC_CACHE / path.stem
-    target.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path) as zf:
-        members = sorted(m for m in zf.namelist() if m.lower().endswith((".doc", ".docx")) and "cover" not in m.lower())
-        for member in members:
-            zf.extract(member, target)
-    document = specdoc.read_spec([target / m for m in members])
-    cached.write_bytes(pickle.dumps(document))
-    return document
 
 
 def stage3_doc(service: dict, stage2_docs: set[str]) -> str | None:
@@ -663,124 +621,61 @@ def stage3_doc(service: dict, stage2_docs: set[str]) -> str | None:
     return docs[-1] if docs else None
 
 
-def load_sbi(model: Model, services: list[dict], offline: bool) -> dict[str, sbi.SpecApis]:
-    """The stage-3 specs of the services, and the specs their OpenAPI files reuse, at the versions the model cites."""
-    config = service_config()
-    stage2 = {entry["doc"] for entry in config.get("stage2", [])}
-    curated = (load_yaml(CURATED / "openapi.yaml") or {}).get("apis") or {}
-    docs = {d for d in (stage3_doc(s, stage2) for s in services) if d}
-    docs |= {e["doc"] for entries in curated.values() for e in entries}
-    docs |= {ev["doc"] for entries in curated.values() for e in entries for ev in e.get("evidence") or []}
-    docs |= set(SBI_EXTRA_SPECS)
-    specs: dict[str, sbi.SpecApis] = {}
-    for doc in sorted(docs):
-        path, version, url = spec_zip(doc, model.spec_versions.get(doc), offline)
-        if model.spec_versions.get(doc) != version:
-            model.spec_versions[doc] = version
-        # The same zip may already be listed under its "latest" folder URL.
-        if not any(source["name"] == f"3GPP {doc} V{version}" for source in model.sources):
-            model.sources.append({"name": f"3GPP {doc} V{version}", "url": url})
-        specs[doc] = sbi.read_zip(path, doc, version, spec_document(path))
-        print(f"  {doc} V{version}: {len(specs[doc].files)} OpenAPI files", file=sys.stderr)
-    check_protocol_notes(specs)
-    for doc in SBI_LIBRARY_SPECS:
-        if doc in specs:
-            continue
-        path, version, url = spec_zip(doc, model.spec_versions.get(doc), offline)
-        model.spec_versions[doc] = version
-        if not any(source["name"] == f"3GPP {doc} V{version}" for source in model.sources):
-            model.sources.append({"name": f"3GPP {doc} V{version}", "url": url})
-        specs[doc] = sbi.read_zip(path, doc, version, specdoc.SpecDoc())
-        print(f"  {doc} V{version}: schema library, {len(specs[doc].files) + len(specs[doc].libraries)} OpenAPI files", file=sys.stderr)
-    every_file = all_openapi_files(specs)
-    for api in every_file.values():
-        api.externals = every_file
-    return specs
-
-
-def all_openapi_files(specs: dict[str, sbi.SpecApis]) -> dict[str, sbi.OpenApi]:
-    """Every OpenAPI file of the loaded specs, API files and schema libraries, by file name."""
-    return {name: api for spec in specs.values() for name, api in {**spec.files, **spec.libraries}.items()}
-
-
-def check_protocol_notes(specs: dict[str, sbi.SpecApis]) -> None:
-    """Every clause a protocols.yaml note cites is a heading of that spec, at the version loaded."""
-    for item in load_yaml(CURATED / "protocols.yaml") or []:
-        for note in item.get("notes", []):
-            for cited in note["spec"]:
-                doc, _, clause = cited.partition("§")
-                doc, clause = doc.strip(), clause.strip()
-                if doc not in specs:
-                    raise SystemExit(f"protocols.yaml {item['id']} note {note['title']!r}: {doc} is not loaded")
-                if clause and clause not in specs[doc].docs.headings:
-                    raise SystemExit(f"protocols.yaml {item['id']} note {note['title']!r}: {doc} V{specs[doc].version} "
-                                     f"has no clause {clause}")
-
-
 # The meta counts assemble_sbi adds.
 SBI_COUNTS = ("servicesWithApis", "apis", "apiResources", "apiOperations", "schemas", "serviceOperations", "serviceOperationsMapped")
 
 
-def assemble_sbi(model: Model, services: list[dict], offline: bool) -> dict:
-    """Adds `apis`, the operations' HTTP mappings, and `unmapped` to each service entity; returns counts for meta."""
-    specs = load_sbi(model, services, offline)
-    config = service_config()
-    stage2 = {entry["doc"] for entry in config.get("stage2", [])}
-    openapi = load_yaml(CURATED / "openapi.yaml") or {}
-    curated = openapi.get("apis") or {}
-    renamed = openapi.get("stage3Names") or {}
-    aliases: dict[str, list[str]] = {}
-    for other, canonical in (config.get("aliases") or {}).items():
-        aliases.setdefault(canonical, []).append(other)
-    unknown = sorted((set(curated) | set(renamed)) - {s["name"] for s in services})
+def forge_commit(forge: Path) -> str:
+    """The commit of the 5G_APIs checkout, which must be the one api-docs/specs.jsonl.br is built from."""
+    commit = subprocess.run(["git", "-C", str(forge / "5G_APIs"), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    manifest = json.loads(brotli.decompress((PLUGIN / "api-docs" / "specs.jsonl.br").read_bytes()).split(b"\n", 1)[0])
+    if commit != manifest["commit"]:
+        raise SystemExit(f"{forge / '5G_APIs'} is at {commit}, api-docs/specs.jsonl.br at {manifest['commit']}: run tools/api-docs/build.sh")
+    return commit
+
+
+def assemble_sbi(model: Model, services: list[dict], forge: Path) -> dict:
+    """Adds `apis`, the operations' HTTP mappings, and `unmapped` to each service entity; returns counts for meta.
+
+    `forge` is the tools/api-docs/build.sh cache: the 5G_APIs checkout, and its OpenAPI files, repaired where
+    upstream YAML is invalid, under work-<release>/yaml."""
+    commit = forge_commit(forge)
+    release = json.loads(brotli.decompress((PLUGIN / "api-docs" / "specs.jsonl.br").read_bytes()).split(b"\n", 1)[0])["release"]
+    files = sbi.load_files(forge / f"work-{release}" / "yaml")
+    print(f"  5G_APIs {release} @ {commit[:12]}: {len(files)} OpenAPI files", file=sys.stderr)
+    curated = load_yaml(CURATED / "sbi.yaml") or {}
+    unknown = sorted(set(curated) - {s["name"] for s in services})
     if unknown:
-        raise SystemExit(f"openapi.yaml names services this reference does not list: {unknown}")
-    results: dict[str, sbi.ServiceApis] = {}
-    pool = sbi.SchemaPool(all_openapi_files(specs))
+        raise SystemExit(f"sbi.yaml names services this reference does not list: {unknown}")
+    pool = sbi.SchemaPool(files)
     for service in services:
-        names = [service["name"], *service["aliases"], *aliases.get(service["name"], [])]
         try:
-            result = sbi.service_apis(service, names, stage3_doc(service, stage2), specs, curated.get(service["name"]),
-                                      renamed.get(service["name"]), pool)
+            result = sbi.service_apis(service, curated.get(service["name"]), files, pool)
         except ValueError as error:
             raise SystemExit(str(error)) from error
-        results[service["name"]] = result
-        for line in result.log:
-            print(f"  {line}", file=sys.stderr)
-    by_name = {s["name"]: s for s in services}
-    for service in services:
-        result = results[service["name"]]
-        for op in result.operations:
-            target = result.borrowed.get(op["name"])
-            if target:
-                other, other_op = target.split(".", 1)
-                source = next((o for o in results[other].operations if o["name"] == other_op), None)
-                if source is None or not source["http"]:
-                    raise SystemExit(f"openapi.yaml {service['name']}: {target} has no HTTP mapping to reuse")
-                op.update(http=source["http"], stage3=source["stage3"], missed=source["missed"], via=f"svc/{other}")
         service["apis"] = result.apis
         service["operations"] = result.operations
-        service["unmapped"] = [op["name"] for op in result.operations if not op["http"]]
+        service["unmapped"] = result.unmapped
         service["apiNote"] = result.note
-        if result.borrowed and not all(o in by_name for o in (t.split(".")[0] for t in result.borrowed.values())):
-            raise SystemExit(f"openapi.yaml {service['name']}: borrows from an unknown service")
     ops = sum(len(s["operations"]) for s in services)
     unmapped = sum(len(s["unmapped"]) for s in services)
     model.sbi_schemas = pool.build()
     model.sbi_responses = dict(sorted(pool.responses.items()))
-    # The spec and version each file a schema or shared response comes from is shipped in.
-    shipped = {name: {"doc": spec.doc, "version": spec.version}
-               for spec in specs.values() for name in {**spec.files, **spec.libraries}}
+    shipped = sbi.file_sources(files)
     used = {key.split("#")[0] for key in [*model.sbi_schemas, *model.sbi_responses]}
     model.sbi_files = {name: shipped[name] for name in sorted(used) if name in shipped}
     if pool.unresolved:
-        print(f"  schemas in files no loaded spec ships ({len(pool.unresolved)}): {sorted(pool.unresolved)[:12]}", file=sys.stderr)
-    files = {a["file"]: a for s in services for a in s["apis"]}
+        print(f"  schemas the checkout does not define ({len(pool.unresolved)}): {sorted(pool.unresolved)[:12]}", file=sys.stderr)
+    url = "https://forge.3gpp.org/rep/all/5G_APIs"
+    model.sbi_source = {"repository": url, "release": release, "commit": commit}
+    model.sources = [s for s in model.sources if not s["name"].startswith("3GPP forge 5G_APIs")]
+    model.sources.append({"name": f"3GPP forge 5G_APIs {release} @ {commit[:12]}", "url": f"{url}/-/tree/{commit}"})
+    apis = {a["file"]: a for s in services for a in s["apis"]}
     counts = {
         "servicesWithApis": sum(1 for s in services if s["apis"]),
-        "apis": len(files),
-        "apiResources": len({(f, o["path"]) for f, a in files.items() for o in a["operations"]}),
-        "apiOperations": sum(len(a["operations"]) for a in files.values()),
+        "apis": len(apis),
+        "apiResources": len({(f, o["path"]) for f, a in apis.items() for o in a["operations"]}),
+        "apiOperations": sum(len(a["operations"]) for a in apis.values()),
         "schemas": len(model.sbi_schemas),
         "serviceOperations": ops,
         "serviceOperationsMapped": ops - unmapped,
@@ -789,7 +684,7 @@ def assemble_sbi(model: Model, services: list[dict], offline: bool) -> dict:
     return counts
 
 
-def patch_sbi(offline: bool) -> tuple[Model, dict[str, list[dict]]]:
+def patch_sbi(forge: Path) -> tuple[Model, dict[str, list[dict]]]:
     """The committed dataset with the SBI services' APIs and the protocol entries rebuilt; see `--only sbi`.
 
     The services' stage-2 data is kept as committed. Their stage-3 reference follows services.yaml
@@ -810,7 +705,7 @@ def patch_sbi(offline: bool) -> tuple[Model, dict[str, list[dict]]]:
         if wanted and current != wanted:
             service["spec"] = [r for r in service["spec"] if r["doc"] != current] + [{"doc": wanted}]
     print("3GPP SBI OpenAPI files", file=sys.stderr)
-    model.sbi_counts = assemble_sbi(model, services, offline)
+    model.sbi_counts = assemble_sbi(model, services, forge)
     for service in services:
         service["spec"] = [ref(r["doc"], model, r.get("clause")) for r in service["spec"]]
     ref_list = ref_lister(model)
@@ -1566,13 +1461,16 @@ def main() -> None:
     parser.add_argument("--offline", action="store_true", help="use only cached downloads")
     parser.add_argument("--skip-validate", action="store_true", help="do not run the plugin's dataset validator")
     parser.add_argument("--only", choices=["pfcp", "sbi"], help="rebuild only these entries on top of the committed data/*.json")
+    parser.add_argument("--forge", type=Path, default=PLUGIN / "tools" / "api-docs" / ".cache",
+                        help="the tools/api-docs/build.sh cache holding the 5G_APIs checkout (default %(default)s)")
     args = parser.parse_args()
 
     if args.only:
-        model, dataset = (patch_pfcp if args.only == "pfcp" else patch_sbi)(args.offline)
+        model, dataset = patch_pfcp(args.offline) if args.only == "pfcp" else patch_sbi(args.forge)
         if args.only == "pfcp":
-            old_counts = json.loads((DATA / "meta.json").read_text("utf-8"))["counts"]
-            model.sbi_counts = {k: old_counts[k] for k in SBI_COUNTS if k in old_counts}
+            old_meta = json.loads((DATA / "meta.json").read_text("utf-8"))
+            model.sbi_counts = {k: old_meta["counts"][k] for k in SBI_COUNTS if k in old_meta["counts"]}
+            model.sbi_source = old_meta.get("sbi") or {}
         write_dataset(model, dataset, args.skip_validate)
         return
 
@@ -1594,7 +1492,7 @@ def main() -> None:
 
     dataset = assemble(model)
     print("3GPP SBI OpenAPI files", file=sys.stderr)
-    model.sbi_counts = assemble_sbi(model, dataset["services"], args.offline)
+    model.sbi_counts = assemble_sbi(model, dataset["services"], args.forge)
     write_dataset(model, dataset, args.skip_validate)
 
 
@@ -1613,6 +1511,7 @@ def write_dataset(model: Model, dataset: dict[str, list[dict]], skip_validate: b
         "specVersions": {k: v for k, v in sorted(model.spec_versions.items()) if v},
         "sources": sorted({s["url"]: s for s in model.sources}.values(), key=lambda s: s["name"]),
         "inScopeApps": [app_id(a) for a in sorted(IN_SCOPE_APPS)],
+        "sbi": model.sbi_source,
         "notice": "Descriptions are summaries written for this reference, not specification text. "
                   "See the cited clause for the normative definition.",
     }

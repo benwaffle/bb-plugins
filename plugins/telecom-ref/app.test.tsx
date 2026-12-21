@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PluginNavPanelRegistration } from "@get-bb/plugin-sdk/app";
 import type { PluginRpcTestHandlers } from "@get-bb/plugin-sdk/testing/app";
@@ -169,15 +169,17 @@ describe("full API docs", () => {
     docsScalar: () => ({ source: "window.Scalar = {}" }),
   };
 
-  it("opens the index from a service's API header and its spec from the API's own row", async () => {
+  it("links a service's API to its spec and a mapped stage-2 operation to its operation in the docs", () => {
     const view = renderSlot(panel, { subPath: "svc/Nsmf_PDUSession" }, { rpc, experimental_rpcContract: rpcContract });
-    // The index action shows at once; the spec action once the manifest says the docs have the API.
-    await waitFor(() => expect(view.getAllByRole("button", { name: /Open full API docs/ })).toHaveLength(2));
-    const buttons = view.getAllByRole("button", { name: /Open full API docs/ });
-    fireEvent.click(buttons[0]!);
-    expect(view.navigateCalls.at(-1)).toEqual({ method: "toPluginPanel", path: "ref", options: { subPath: "api-docs" } });
-    fireEvent.click(buttons[1]!);
+    expect(view.queryByRole("heading", { name: /^HTTP API/ })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "nsmf-pdusession v1" }));
     expect(view.navigateCalls.at(-1)).toEqual({ method: "toPluginPanel", path: "ref", options: { subPath: "api-docs/TS29502_Nsmf_PDUSession" } });
+    fireEvent.click(view.getAllByRole("button", { name: "/sm-contexts" })[0]!);
+    expect(view.navigateCalls.at(-1)).toEqual({
+      method: "toPluginPanel",
+      path: "ref",
+      options: { subPath: "api-docs/TS29502_Nsmf_PDUSession/tag/sm-contexts-collection/POST/sm-contexts" },
+    });
     view.unmount();
   });
 
@@ -189,7 +191,7 @@ describe("full API docs", () => {
     expect(srcdoc).toContain("default-src 'none'");
     expect(srcdoc).toContain('"anchor":"tag/a/POST/sm-contexts"');
     expect(srcdoc).toContain(JSON.stringify("window.Scalar = {}"));
-    expect(view.getByText(/use Rel-18/)).toBeTruthy();
+    expect(view.getByText(/Diameter, GTP, PFCP, and the architecture are Rel-18/)).toBeTruthy();
     view.unmount();
   });
 

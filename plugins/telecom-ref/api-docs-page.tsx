@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { experimental_Icon as Icon, experimental_useCodeTheme, useBbNavigate, useRpc } from "@get-bb/plugin-sdk/app";
-import { API_DOCS_SANDBOX, apiDocsSpecName, apiDocsSrcdoc, apiDocsSubPath, parseApiDocsMessage, type ApiDocsManifest, type ApiDocsShell } from "./api-docs";
+import { API_DOCS_SANDBOX, apiDocsSrcdoc, apiDocsSubPath, parseApiDocsMessage, type ApiDocsManifest, type ApiDocsShell } from "./api-docs";
 import type { rpcContract } from "./contract";
 import { PANEL_PATH } from "./format";
 
@@ -20,29 +20,6 @@ function once<T>(key: keyof typeof cache, load: () => Promise<T>): Promise<T> {
 
 function loadManifest(rpc: Rpc): Promise<ApiDocsManifest> {
   return once("manifest", () => rpc.call("docsManifest", {}));
-}
-
-/** The manifest once loaded; null while loading or when the docs fail to load. */
-export function useApiDocsManifest(): ApiDocsManifest | null {
-  const rpc = useRpc<typeof rpcContract>();
-  const [manifest, setManifest] = useState<ApiDocsManifest | null>(null);
-  useEffect(() => {
-    let live = true;
-    loadManifest(rpc).then(
-      (value) => live && setManifest(value),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [rpc]);
-  return manifest;
-}
-
-/** Whether the full docs have a spec for an SBI API's OpenAPI file. */
-export function hasApiDocsSpec(manifest: ApiDocsManifest | null, file: string): boolean {
-  const name = apiDocsSpecName(file);
-  return manifest?.specs.some((spec) => spec.name === name) ?? false;
 }
 
 /** The action that opens the full docs at the index, or at one spec when given. */
@@ -148,7 +125,7 @@ export function ApiDocsPage({ spec, anchor }: { spec: string | null; anchor: str
         {entry ? <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{entry.name}</span> : null}
         <p className="ml-auto text-xs text-muted-foreground">
           {manifest ? `Built from forge.3gpp.org 5G_APIs ${manifest.release} @ ${manifest.commit.slice(0, 8)}. ` : null}
-          The rest of this reference, and telecom_ref_lookup, use Rel-18.
+          The SBI service pages and telecom_ref_lookup read the same files; Diameter, GTP, PFCP, and the architecture are Rel-18.
         </p>
       </div>
       <div className="relative min-h-0 flex-1">

@@ -21,7 +21,7 @@ export type EntityKind =
 export interface SpecRef {
   /** "TS 29.272" or "RFC 6733". */
   doc: string;
-  /** The Rel-18 version the data was read from, for 3GPP specs. */
+  /** The spec version the data was read from, for 3GPP specs. */
   version?: string;
   clause?: string;
 }
@@ -250,6 +250,8 @@ export interface ApiOperation {
   response: string[];
   /** The custom operation name ("modify") when the path is a custom operation. */
   custom: string | null;
+  /** The operation's first tag, which the API docs page groups and anchors it by. */
+  tag: string | null;
   callbacks: ApiCallback[];
   /** Path, query, and header parameters, in file order. */
   parameters: ApiParameter[];
@@ -611,6 +613,8 @@ export interface Meta {
   /** Applications whose commands and carried AVPs all have curated descriptions. */
   inScopeApps: string[];
   notice: string;
+  /** The 3GPP forge 5G_APIs release and commit the SBI services' APIs, operations, and schemas are read from. */
+  sbi: { repository: string; release: string; commit: string };
 }
 
 /** The dataset as the build writes it, one array per data/*.json file. */
