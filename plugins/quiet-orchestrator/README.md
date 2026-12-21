@@ -45,13 +45,16 @@ with until bb restarts that session, after the thread sits idle or when bb
 restarts.
 
 The skill in [skills/quiet-orchestrator](skills/quiet-orchestrator/SKILL.md)
-tells agents when and how to send messages, and lists every command.
+is given to agents in quiet threads. It tells them when and how to send
+messages, and lists every command.
 
 ## How it works
 
 - Quiet mode is `{ "quiet": true }` in the thread's metadata for this plugin.
-  `bb.agents.configure` gives such threads the tool and the instructions;
-  other threads get neither.
+  `bb.agents.configure` gives such threads the tool, the skill, and the
+  instructions; other threads get nothing from this plugin. bb reads the
+  selection when a provider session starts, so turning quiet mode off removes
+  all three from the thread's next session.
 - Sent messages live in the plugin's key-value store, at most 300 per
   thread, and are deleted with the thread. Project instructions live there
   too.

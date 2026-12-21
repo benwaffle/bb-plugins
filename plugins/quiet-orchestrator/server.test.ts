@@ -66,8 +66,8 @@ function setup(options: { quiet?: boolean } = {}) {
   plugin(fake.bb);
   const { harness } = fake;
   const send = (input: Record<string, unknown>) => harness.callAgentTool(TOOL_NAME, input, { threadId: THREAD, projectId: PROJECT });
-  const configure = (pluginMetadata: Record<string, never> | { quiet: true }) =>
-    harness.resolveAgentConfiguration(makePluginAgentConfigurationContext({ pluginMetadata, thread: { id: THREAD }, project: { id: PROJECT } }));
+  const configure = (pluginMetadata: Record<string, unknown>) =>
+    harness.resolveAgentConfiguration(makePluginAgentConfigurationContext({ pluginMetadata: pluginMetadata as never, thread: { id: THREAD }, project: { id: PROJECT } }));
   return {
     harness,
     metadata,
@@ -89,16 +89,47 @@ function textOf(result: unknown): string {
 }
 
 describe("agent configuration", () => {
-  it("gives only quiet threads the tool and the quiet-mode instructions", async () => {
+  it("gives a quiet thread the tool, the skill, and the quiet-mode instructions", async () => {
     const t = setup();
     const quiet = await t.configure({ quiet: true });
     expect(quiet.tools.map((tool) => tool.name)).toEqual([TOOL_NAME]);
-    expect(quiet.instructions).toContain("This thread is in quiet mode");
-    const loud = await t.configure({});
-    expect(loud.tools).toEqual([]);
-    expect(loud.instructions).toBeNull();
     expect(quiet.skills).toEqual(["quiet-orchestrator"]);
-    expect(loud.skills).toEqual(["quiet-orchestrator"]);
+    expect(quiet.instructions).toContain("This thread is in quiet mode");
+  });
+
+  it("gives a thread with quiet mode off no tool, no skill, and no instructions", async () => {
+    const t = setup({ quiet: false });
+    // Standing project instructions must not reach a thread that is not quiet.
+    await t.cli("instructions", "set", "Delegate", "everything", "to", "workers.");
+    for (const metadata of [{}, { quiet: false }, { quiet: "true" }, { quiet: 1 }]) {
+      const loud = await t.configure(metadata);
+      expect(loud.tools).toEqual([]);
+      expect(loud.skills).toEqual([]);
+      expect(loud.instructions).toBeNull();
+    }
+  });
+
+  it("removes the tool, the skill, and the instructions from the next session once quiet mode is turned off", async () => {
+    const t = setup();
+    const stored = () => t.metadata.get(THREAD) ?? {};
+    const before = await t.configure(stored());
+    expect(before.tools.map((tool) => tool.name)).toEqual([TOOL_NAME]);
+    expect(before.skills).toEqual(["quiet-orchestrator"]);
+    expect(before.instructions).not.toBeNull();
+
+    expect((await t.cli("off")).exitCode).toBe(0);
+    expect(stored()).toEqual({});
+    const after = await t.configure(stored());
+    expect(after.tools).toEqual([]);
+    expect(after.skills).toEqual([]);
+    expect(after.instructions).toBeNull();
+    // A session still running with the old tool set cannot send any more.
+    const refused = await t.send({ kind: "markdown", text: "still there?" });
+    expect((refused as { isError?: boolean }).isError).toBe(true);
+    expect(textOf(refused)).toContain("Quiet mode is off");
+
+    expect((await t.cli("on")).exitCode).toBe(0);
+    expect((await t.configure(stored())).tools.map((tool) => tool.name)).toEqual([TOOL_NAME]);
   });
 
   it("adds the project's standing instructions to its quiet threads", async () => {
