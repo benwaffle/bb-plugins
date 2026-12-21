@@ -2,7 +2,7 @@ import { createFakePluginHost, makePluginAgentConfigurationContext, makeThreadRe
 import { describe, expect, it, vi } from "vitest";
 import { TOOL_NAME } from "./channel.js";
 import type { Activity, Feed, UserMessage } from "./contract.js";
-import plugin from "./server.js";
+import plugin, { ACTIVITY_TIMEOUT_MS } from "./server.js";
 
 const THREAD = "thr_orch";
 const PROJECT = "proj_shop";
@@ -27,8 +27,15 @@ function setup(options: { quiet?: boolean } = {}) {
   const live = {
     status: "active" as "active" | "idle",
     events: [] as FakeEvent[],
-    children: [] as { id: string; title: string; status: "active" | "idle" }[],
+    children: [] as { id: string; title: string; status: "active" | "idle"; archivedAt?: number | null }[],
     eventReads: 0,
+    /** `threads.get` never answers, as bb does while it is overloaded. */
+    hangGet: false,
+    /** Threads bb no longer has: every read of one fails with bb's 404. */
+    missing: new Set<string>(),
+  };
+  const gone = (threadId: string) => {
+    if (live.missing.has(threadId)) throw new Error("HTTP 404 Thread not found");
   };
   const metadata = new Map<string, Record<string, unknown>>([[THREAD, options.quiet === false ? {} : { quiet: true }]]);
   const prompts: StoredPrompt[] = [
@@ -43,7 +50,10 @@ function setup(options: { quiet?: boolean } = {}) {
     agentSkillIds: ["quiet-orchestrator"],
     sdk: {
       threads: {
-        getPluginMetadata: async ({ threadId }: { threadId: string }) => (metadata.get(threadId) ?? {}) as never,
+        getPluginMetadata: async ({ threadId }: { threadId: string }) => {
+          gone(threadId);
+          return (metadata.get(threadId) ?? {}) as never;
+        },
         updatePluginMetadata: async ({ threadId, set, remove }: { threadId: string; set?: Record<string, unknown>; remove?: string[] }) => {
           const next = { ...(metadata.get(threadId) ?? {}), ...set };
           for (const key of remove ?? []) delete next[key];
@@ -68,10 +78,13 @@ function setup(options: { quiet?: boolean } = {}) {
           sent.push({ threadId, text: input[0]?.text ?? "" });
           return {} as never;
         },
-        get: async ({ threadId }: { threadId: string }) =>
-          makeThreadResponse({ id: threadId, projectId: PROJECT, providerId: "claude-code", environmentId: "env_1", status: live.status }) as never,
+        get: async ({ threadId }: { threadId: string }) => {
+          gone(threadId);
+          if (live.hangGet) await new Promise(() => {});
+          return makeThreadResponse({ id: threadId, projectId: PROJECT, providerId: "claude-code", environmentId: "env_1", status: live.status }) as never;
+        },
         list: async ({ parentThreadId }: { parentThreadId?: string }) =>
-          (parentThreadId === THREAD ? live.children.map((child) => makeThreadResponse({ ...child, projectId: PROJECT, parentThreadId: THREAD })) : []) as never,
+          (parentThreadId === THREAD ? live.children.map((child) => makeThreadResponse({ ...child, archivedAt: child.archivedAt ?? null, projectId: PROJECT, parentThreadId: THREAD })) : []) as never,
         events: {
           list: async ({ types, order }: { types?: readonly string[]; order?: "asc" | "desc" }) => {
             live.eventReads++;
@@ -342,6 +355,55 @@ describe("activity", () => {
     await vi.waitFor(() =>
       expect(t.harness.realtimeSignals).toContainEqual({ channel: "activity", payload: { threadId: THREAD, activity: { kind: "workers", text: "Waiting on 1 worker: web" } } }),
     );
+  });
+
+  it("leaves archived workers out of the line", async () => {
+    const t = setup();
+    t.live.status = "idle";
+    t.live.children = [
+      { id: "thr_w1", title: "web", status: "active" },
+      { id: "thr_w2", title: "old", status: "active", archivedAt: 5 },
+    ];
+    expect((await t.activity()).activity).toEqual({ kind: "workers", text: "Waiting on 1 worker: web" });
+  });
+
+  it("answers with no line when bb is slow, and the feed does not wait for it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const t = setup();
+      t.live.hangGet = true;
+      const activity = t.activity();
+      expect((await t.feed()).quiet).toBe(true);
+      await vi.advanceTimersByTimeAsync(ACTIVITY_TIMEOUT_MS);
+      expect(await activity).toEqual({ threadId: THREAD, activity: null });
+      expect(t.harness.logEntries.filter((entry) => entry.level === "warn")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a worker bb no longer has without a warning", async () => {
+    const t = setup();
+    t.live.missing.add("thr_gone");
+    const worker = makeThreadResponse({ id: "thr_gone", projectId: PROJECT, parentThreadId: THREAD, status: "idle" });
+    await t.harness.behavior.emitThreadEvent("thread.archived", { thread: worker } as never);
+    await vi.waitFor(() => expect(t.harness.realtimeSignals.filter((signal) => signal.channel === "activity")).toHaveLength(1));
+    expect(t.harness.logEntries.filter((entry) => entry.level === "warn")).toEqual([]);
+  });
+
+  it("reads whether a thread is quiet once, not on every event", async () => {
+    const t = setup({ quiet: false });
+    let reads = 0;
+    const read = t.harness.behavior;
+    const thread = makeThreadResponse({ id: "thr_other", projectId: PROJECT });
+    const original = t.metadata.get.bind(t.metadata);
+    t.metadata.get = (threadId: string) => {
+      if (threadId === "thr_other") reads++;
+      return original(threadId);
+    };
+    for (let sequence = 1; sequence <= 3; sequence++) await read.emitThreadEvent("experimental_thread.events", { thread, sequence } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reads).toBe(1);
   });
 
   it("sends nothing for a thread that is not quiet", async () => {

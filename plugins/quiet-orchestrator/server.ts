@@ -17,6 +17,27 @@ type ThreadEventRow = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["events"]
 /** Workers listed per summary; a quiet thread with more shows only the count of these. */
 const MAX_WORKERS = 50;
 
+/**
+ * How long one activity read may take. The line is a hint, so a read bb is
+ * slow to answer is dropped rather than held for bb's own 75 second timeout.
+ */
+export const ACTIVITY_TIMEOUT_MS = 5_000;
+
+class ActivityTimeout extends Error {}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ActivityTimeout(`no answer in ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** bb's answer for a thread that is gone: deleted, or in a deleted project. */
+function isNotFound(error: unknown): boolean {
+  return /\b404\b|not found/iu.test(String(error));
+}
+
 function activityEvent(row: ThreadEventRow): ActivityEvent | null {
   if (row.type !== "item/started" && row.type !== "item/completed") return null;
   // bb's item union is wide and grows; the summary reads a few optional fields.
@@ -78,9 +99,35 @@ export default function plugin(bb: BbPluginApi): void {
       const events = rows.map(activityEvent).filter((event) => event !== null);
       return summarizeActivity({ active: true, events, workers: [] });
     }
-    const children = await bb.sdk.threads.list({ parentThreadId: threadId, limit: MAX_WORKERS });
-    const workers = children.filter((child) => child.status === "active").map((child) => ({ title: child.title }));
+    const children = await bb.sdk.threads.list({ parentThreadId: threadId, archived: false, limit: MAX_WORKERS });
+    const workers = children.filter((child) => child.status === "active" && child.archivedAt === null).map((child) => ({ title: child.title }));
     return summarizeActivity({ active: false, events: [], workers });
+  }
+
+  /**
+   * A quiet thread's activity, or the last line known for it when the read
+   * fails or is slow. A thread bb no longer has drops its line; nothing here
+   * throws, so the activity never holds up anything else.
+   */
+  async function boundedActivity(threadId: string): Promise<Activity | null> {
+    try {
+      const next = await withTimeout(readActivity(threadId), ACTIVITY_TIMEOUT_MS);
+      activities.set(threadId, next);
+      return next;
+    } catch (error) {
+      if (isNotFound(error)) {
+        forgetThread(threadId);
+        return null;
+      }
+      if (error instanceof ActivityTimeout) bb.log.debug(`activity of ${threadId}: ${error.message}`);
+      else bb.log.warn(`could not read the activity of ${threadId}: ${String(error)}`);
+      return activities.get(threadId) ?? null;
+    }
+  }
+
+  function forgetThread(threadId: string): void {
+    activities.delete(threadId);
+    quietThreads.delete(threadId);
   }
 
   /** Reads a quiet thread's activity and publishes it when it changed; reads asked for during a read run once after it. */
@@ -96,17 +143,17 @@ export default function plugin(bb: BbPluginApi): void {
       do {
         state.again = false;
         try {
-          if (!(await isQuiet(threadId))) {
+          if (!(await knownQuiet(threadId))) {
             activities.delete(threadId);
             break;
           }
-          const next = await readActivity(threadId);
-          if (!activities.has(threadId) || !sameActivity(activities.get(threadId) ?? null, next)) {
-            activities.set(threadId, next);
-            bb.realtime.publish(ACTIVITY_CHANNEL, { threadId, activity: next });
-          }
+          const known = activities.has(threadId);
+          const previous = activities.get(threadId) ?? null;
+          const next = await boundedActivity(threadId);
+          if (activities.has(threadId) && (!known || !sameActivity(previous, next))) bb.realtime.publish(ACTIVITY_CHANNEL, { threadId, activity: next });
         } catch (error) {
-          bb.log.warn(`could not read the activity of ${threadId}: ${String(error)}`);
+          if (isNotFound(error)) forgetThread(threadId);
+          else bb.log.warn(`could not read whether ${threadId} is quiet: ${String(error)}`);
         }
       } while (state.again);
       reading.delete(threadId);
@@ -119,9 +166,19 @@ export default function plugin(bb: BbPluginApi): void {
     if (thread.parentThreadId !== null) updateActivity(thread.parentThreadId);
   }
 
+  /** Whether each thread read so far is quiet, so bb's events for other threads cost no request each. */
+  const quietThreads = new Map<string, boolean>();
+
   async function isQuiet(threadId: string): Promise<boolean> {
     const metadata = await bb.sdk.threads.getPluginMetadata({ threadId, pluginId: bb.pluginId });
-    return metadata[QUIET_KEY] === true;
+    const quiet = metadata[QUIET_KEY] === true;
+    quietThreads.set(threadId, quiet);
+    return quiet;
+  }
+
+  /** `isQuiet` from the last read; quiet mode changes through this plugin, which keeps the map current. */
+  async function knownQuiet(threadId: string): Promise<boolean> {
+    return quietThreads.get(threadId) ?? (await isQuiet(threadId));
   }
 
   async function setQuiet(threadId: string, quiet: boolean): Promise<void> {
@@ -130,6 +187,7 @@ export default function plugin(bb: BbPluginApi): void {
         ? { threadId, pluginId: bb.pluginId, set: { [QUIET_KEY]: true } }
         : { threadId, pluginId: bb.pluginId, remove: [QUIET_KEY] },
     );
+    quietThreads.set(threadId, quiet);
     changed(threadId);
   }
 
@@ -191,14 +249,13 @@ export default function plugin(bb: BbPluginApi): void {
   bb.rpc.register(rpcContract, {
     feed: ({ threadId }) => feed(threadId),
     async activity({ threadId }) {
-      if (!(await isQuiet(threadId))) return { threadId, activity: null };
-      const activity = await readActivity(threadId);
-      activities.set(threadId, activity);
-      return { threadId, activity };
+      const quiet = await withTimeout(knownQuiet(threadId), ACTIVITY_TIMEOUT_MS).catch(() => false);
+      return { threadId, activity: quiet ? await boundedActivity(threadId) : null };
     },
     async quietThreads({ threadIds }) {
       if (threadIds.length === 0) return { quiet: [] };
       const listed = await bb.sdk.threads.experimental_listPluginMetadata({ pluginId: bb.pluginId, threadIds });
+      for (const entry of listed.threads) quietThreads.set(entry.threadId, entry.metadata[QUIET_KEY] === true);
       return { quiet: listed.threads.filter((entry) => entry.metadata[QUIET_KEY] === true).map((entry) => entry.threadId) };
     },
     async setQuiet({ threadId, quiet }) {
@@ -216,7 +273,7 @@ export default function plugin(bb: BbPluginApi): void {
   bb.events.on("thread.archived", ({ thread }) => threadChanged(thread));
 
   bb.events.on("thread.deleted", async ({ thread }) => {
-    activities.delete(thread.id);
+    forgetThread(thread.id);
     reader.forget(thread.id);
     await store.deleteThread(thread.id);
   });
