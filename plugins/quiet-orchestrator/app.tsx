@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
   Markdown,
@@ -93,8 +93,77 @@ function writeReveal(threadId: string, reveal: boolean): void {
   }
 }
 
+const QUIET_IDS_KEY = "quiet-orchestrator:quiet-threads";
+/** Threads whose last feed is kept, so switching back to one shows it at once. */
+const FEED_CACHE_SIZE = 20;
+
+/**
+ * The quiet thread ids this app has seen, kept in local storage so a quiet
+ * thread hides bb's timeline on its first paint, before any request answers,
+ * even right after bb starts.
+ */
+let quietIds: Set<string> | null = null;
+
+function knownQuietIds(): Set<string> {
+  if (quietIds !== null) return quietIds;
+  quietIds = new Set();
+  try {
+    const stored: unknown = JSON.parse(globalThis.localStorage?.getItem(QUIET_IDS_KEY) ?? "[]");
+    if (Array.isArray(stored)) for (const id of stored) if (typeof id === "string") quietIds.add(id);
+  } catch {
+    // An unreadable entry starts the cache empty; the feed fills it again.
+  }
+  return quietIds;
+}
+
+export function isKnownQuiet(threadId: string): boolean {
+  return knownQuietIds().has(threadId);
+}
+
+export function rememberQuiet(threadId: string, quiet: boolean): void {
+  const ids = knownQuietIds();
+  if (ids.has(threadId) === quiet) return;
+  if (quiet) ids.add(threadId);
+  else ids.delete(threadId);
+  try {
+    globalThis.localStorage?.setItem(QUIET_IDS_KEY, JSON.stringify([...ids].slice(-500)));
+  } catch {
+    // Private mode or a full store: the cache still holds for this session.
+  }
+}
+
+const feedCache = new Map<string, Feed>();
+
+function rememberFeed(feed: Feed): void {
+  rememberQuiet(feed.threadId, feed.quiet);
+  feedCache.delete(feed.threadId);
+  feedCache.set(feed.threadId, feed);
+  for (const oldest of feedCache.keys()) {
+    if (feedCache.size <= FEED_CACHE_SIZE) break;
+    feedCache.delete(oldest);
+  }
+}
+
+/** Forgets every cached quiet id and feed; for tests. */
+export function resetQuietCache(): void {
+  quietIds = null;
+  feedCache.clear();
+}
+
 function timeLabel(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+interface FeedState {
+  threadId: string;
+  /** The last feed read, from this mount or kept from an earlier one; null until one arrives. */
+  feed: Feed | null;
+  /** The last read failed and there is no feed to show. */
+  failed: boolean;
+}
+
+function initialFeed(threadId: string): FeedState {
+  return { threadId, feed: feedCache.get(threadId) ?? null, failed: false };
 }
 
 /**
@@ -102,19 +171,38 @@ function timeLabel(at: number): string {
  * added, or the agent starts or stops, and the user's messages from bb's live
  * conversation outline, which has a message from the moment it is sent.
  */
-function useFeed(threadId: string): { feed: Feed | null; outline: readonly OutlinePrompt[]; refresh: () => void } {
+function useFeed(threadId: string): { feed: Feed | null; failed: boolean; outline: readonly OutlinePrompt[]; refresh: () => void; retry: () => void } {
   const rpc = useRpc<typeof rpcContract>();
-  const [feed, setFeed] = useState<Feed | null>(null);
+  const [stored, setState] = useState(() => initialFeed(threadId));
+  let state = stored;
+  if (state.threadId !== threadId) {
+    state = initialFeed(threadId);
+    setState(state);
+  }
+  const { feed, failed } = state;
   const latest = useRef(0);
+  const applied = useRef(0);
   const refresh = useCallback(() => {
     const call = ++latest.current;
     rpc
       .call("feed", { threadId })
       .then((next) => {
-        if (call === latest.current) setFeed(next);
+        // A newer answer than the one shown always lands, so refreshes asked
+        // for while one is slow never hold the feed back.
+        if (call < applied.current) return;
+        applied.current = call;
+        rememberFeed(next);
+        setState((current) => (current.threadId === threadId ? { threadId, feed: next, failed: false } : current));
       })
-      .catch((error: unknown) => console.warn("quiet-orchestrator: could not load the feed", error));
+      .catch((error: unknown) => {
+        console.warn("quiet-orchestrator: could not load the feed", error);
+        if (call === latest.current) setState((current) => (current.threadId === threadId ? { ...current, failed: true } : current));
+      });
   }, [rpc, threadId]);
+  const retry = useCallback(() => {
+    setState((current) => (current.threadId === threadId ? { ...current, failed: false } : current));
+    refresh();
+  }, [threadId, refresh]);
   useEffect(refresh, [refresh]);
   useRealtime(REALTIME_CHANNEL, (payload) => {
     if (typeof payload === "object" && payload !== null && (payload as { threadId?: unknown }).threadId === threadId) refresh();
@@ -129,7 +217,7 @@ function useFeed(threadId: string): { feed: Feed | null; outline: readonly Outli
     // Only a new prompt should refetch, not the feed this refresh produced.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outline.items]);
-  return { feed, outline: outline.items, refresh };
+  return { feed, failed: failed && feed === null, outline: outline.items, refresh, retry };
 }
 
 /** The feed with the user's messages bb shows but the server feed does not have yet. */
@@ -193,14 +281,27 @@ interface PaneParts {
 }
 
 const NO_PARTS: PaneParts = { pane: null, stage: null, column: null, footer: null };
+const PANE_ATTEMPTS = 30;
 
-/** The thread pane's parts, found again when bb re-renders them. */
-function usePaneParts(anchor: HTMLElement | null): PaneParts {
+/**
+ * The thread pane's parts, found again when bb re-renders them, and the pane
+ * attribute that hides bb's timeline while `hide` is set and every part is
+ * found. It runs as a layout effect and sets the attribute on the DOM itself,
+ * so a quiet pane is never painted with bb's timeline showing.
+ */
+function usePaneParts(anchor: RefObject<HTMLElement | null>, shown: boolean, hide: boolean): PaneParts {
   const [found, setFound] = useState<PaneParts>(NO_PARTS);
-  useEffect(() => {
-    if (anchor === null) return;
-    const pane = anchor.closest<HTMLElement>("[data-split-pane-id]") ?? anchor.closest<HTMLElement>("[data-secondary-panel-layout-main]");
-    if (pane === null) return;
+  /** Frames waited for a bar mounted before bb placed it in its pane. */
+  const [attempt, setAttempt] = useState(0);
+  useLayoutEffect(() => {
+    const element = shown ? anchor.current : null;
+    const pane = element?.closest<HTMLElement>("[data-split-pane-id]") ?? element?.closest<HTMLElement>("[data-secondary-panel-layout-main]") ?? null;
+    if (pane === null) {
+      setFound(NO_PARTS);
+      if (element === null || attempt >= PANE_ATTEMPTS) return;
+      const frame = requestAnimationFrame(() => setAttempt((count) => count + 1));
+      return () => cancelAnimationFrame(frame);
+    }
     const find = () => {
       const viewport = pane.querySelector<HTMLElement>("[data-page-scroll-viewport]");
       const next: PaneParts = {
@@ -209,6 +310,7 @@ function usePaneParts(anchor: HTMLElement | null): PaneParts {
         column: pane.querySelector<HTMLElement>("[data-scroll-attached]"),
         footer: pane.querySelector<HTMLElement>("[data-scroll-footer]"),
       };
+      pane.setAttribute(PANE_ATTRIBUTE, hide && next.stage !== null && next.column !== null && next.footer !== null ? "feed" : "activity");
       setFound((previous) =>
         previous.pane === next.pane && previous.stage === next.stage && previous.column === next.column && previous.footer === next.footer ? previous : next,
       );
@@ -226,8 +328,9 @@ function usePaneParts(anchor: HTMLElement | null): PaneParts {
     return () => {
       observer.disconnect();
       if (frame !== 0) cancelAnimationFrame(frame);
+      pane.removeAttribute(PANE_ATTRIBUTE);
     };
-  }, [anchor]);
+  }, [anchor, shown, hide, attempt]);
   return found;
 }
 
@@ -244,7 +347,7 @@ interface LayerBox {
  */
 function useLayerBox({ stage, column, footer }: PaneParts): LayerBox | null {
   const [box, setBox] = useState<LayerBox | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setBox(null);
     if (stage === null || column === null || footer === null) return;
     const measure = () => {
@@ -268,40 +371,39 @@ function useLayerBox({ stage, column, footer }: PaneParts): LayerBox | null {
 }
 
 export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
-  const { feed, outline, refresh } = useFeed(threadId);
+  const { feed, failed, outline, refresh, retry } = useFeed(threadId);
   const entries = useShownEntries(feed, outline);
   const rpc = useRpc<typeof rpcContract>();
   const thread = experimental_useThread(threadId);
   const working = thread.status === "ready" && thread.thread.status === "active";
-  const [reveal, setReveal] = useState(() => readReveal(threadId));
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const parts = usePaneParts(anchor);
+  const [revealState, setReveal] = useState(() => ({ threadId, reveal: readReveal(threadId) }));
+  const reveal = revealState.threadId === threadId ? revealState.reveal : readReveal(threadId);
+  const anchor = useRef<HTMLDivElement>(null);
+  // The server's answer when there is one, otherwise what this app last knew,
+  // so a quiet thread draws its bar and feed shell before any request answers.
+  const quiet = feed === null ? isKnownQuiet(threadId) : feed.quiet;
+  // bb's timeline is hidden only while the feed is drawn in its place; when a
+  // pane part is missing the pane keeps bb's timeline instead of going blank.
+  // With every part found, the layer box is measured in the same layout pass,
+  // so the feed is drawn before the pane paints.
+  const parts = usePaneParts(anchor, quiet, !reveal);
   const box = useLayerBox(parts);
-  const quiet = feed?.quiet === true;
   const activity = useActivity(threadId, quiet);
-  const { pane, stage } = parts;
+  const { stage } = parts;
   const pluginId = experimental_usePluginId();
 
-  useEffect(() => setReveal(readReveal(threadId)), [threadId]);
   useEffect(() => {
     if (!working) refresh();
   }, [working, refresh]);
-  // bb's timeline is hidden only while the feed is drawn in its place; when a
-  // pane part is missing the pane keeps bb's timeline instead of going blank.
   const drawFeed = !reveal && stage !== null && box !== null;
-  useEffect(() => {
-    if (pane === null || !quiet) return;
-    pane.setAttribute(PANE_ATTRIBUTE, drawFeed ? "feed" : "activity");
-    return () => pane.removeAttribute(PANE_ATTRIBUTE);
-  }, [pane, quiet, drawFeed]);
 
-  if (feed === null || !quiet) return null;
+  if (!quiet) return null;
   const toggle = () => {
     writeReveal(threadId, !reveal);
-    setReveal(!reveal);
+    setReveal({ threadId, reveal: !reveal });
   };
   return (
-    <div ref={setAnchor} className="flex items-center gap-2 border-b border-border bg-background px-4 py-1.5 text-xs text-muted-foreground shadow-sm">
+    <div ref={anchor} className="flex items-center gap-2 border-b border-border bg-background px-4 py-1.5 text-xs text-muted-foreground shadow-sm">
       <style>{`${PANE_CSS}\n${MOTION_CSS}`}</style>
       <Icon name="EyeOff" className="size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">
@@ -332,7 +434,9 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
             >
               <FeedView
                 entries={entries}
-                truncated={feed.truncated}
+                load={feed !== null ? "ready" : failed ? "failed" : "loading"}
+                onRetry={retry}
+                truncated={feed?.truncated ?? false}
                 rpc={rpc}
                 working={working}
                 activity={activity}
@@ -384,8 +488,13 @@ export function WorkingLine({ working, activity }: { working: boolean; activity:
   );
 }
 
+/** Whether the feed's messages have loaded, are loading, or failed to load with nothing to show. */
+export type FeedLoad = "ready" | "loading" | "failed";
+
 export function FeedView({
   entries,
+  load = "ready",
+  onRetry,
   truncated,
   rpc,
   working,
@@ -393,6 +502,8 @@ export function FeedView({
   column,
 }: {
   entries: readonly ShownEntry[];
+  load?: FeedLoad;
+  onRetry?: () => void;
   truncated: boolean;
   rpc: Rpc;
   working: boolean;
@@ -452,7 +563,20 @@ export function FeedView({
     >
       <div ref={content} className="flex min-w-0 flex-col gap-5 px-4 pt-5 pb-10" style={columnStyle}>
         {truncated ? <p className="m-0 text-center text-xs text-muted-foreground">Older messages are not shown. Show activity to read the whole thread.</p> : null}
-        {count === 0 ? (
+        {load === "loading" ? (
+          <p className="m-0 py-8 text-center text-sm text-muted-foreground" data-quiet-orchestrator-load="loading">
+            Loading messages…
+          </p>
+        ) : null}
+        {load === "failed" ? (
+          <p className="m-0 flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground" data-quiet-orchestrator-load="failed">
+            Could not load messages.
+            <button type="button" className="cursor-pointer rounded-md border border-border bg-background px-2 py-0.5 text-xs text-foreground hover:bg-muted" onClick={onRetry}>
+              Retry
+            </button>
+          </p>
+        ) : null}
+        {load === "ready" && count === 0 ? (
           <p className="m-0 py-8 text-center text-sm text-muted-foreground">
             Nothing for you yet. The agent's work stays hidden; the messages it sends you appear here.
           </p>
@@ -649,9 +773,14 @@ function useQuietThreads(threadIds: readonly string[]): { quiet: ReadonlySet<str
   const key = threadIds.join(",");
   const load = useCallback(() => {
     if (key.length === 0) return;
+    const threadIds = key.split(",").slice(0, 500);
     rpc
-      .call("quietThreads", { threadIds: key.split(",").slice(0, 500) })
-      .then((result) => setQuietIds(new Set(result.quiet)))
+      .call("quietThreads", { threadIds })
+      .then((result) => {
+        const ids = new Set(result.quiet);
+        for (const threadId of threadIds) rememberQuiet(threadId, ids.has(threadId));
+        setQuietIds(ids);
+      })
       .catch((error: unknown) => console.warn("quiet-orchestrator: could not read quiet threads", error));
   }, [rpc, key]);
   useEffect(load, [load]);

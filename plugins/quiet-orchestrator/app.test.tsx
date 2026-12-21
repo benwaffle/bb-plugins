@@ -2,8 +2,9 @@
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { useLayoutEffect, useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, WorkingLine, newestScrollTop, workingText } from "./app.js";
+import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, WorkingLine, newestScrollTop, rememberQuiet, resetQuietCache, workingText } from "./app.js";
 import type { Feed, UserMessage, rpcContract } from "./contract.js";
 
 afterEach(cleanup);
@@ -234,6 +235,7 @@ describe("QuietBar in a thread pane", () => {
       disconnect() {}
     });
     window.localStorage.clear();
+    resetQuietCache();
     const pane = document.createElement("div");
     pane.setAttribute("data-split-pane-id", "pane_1");
     const stage = document.createElement("div");
@@ -281,5 +283,107 @@ describe("QuietBar in a thread pane", () => {
     await view.findByRole("button", { name: "Show activity" });
     await waitFor(() => expect(pane.getAttribute(PANE_ATTRIBUTE)).toBe("activity"));
     expect(pane.querySelector("[data-quiet-orchestrator-feed]")).toBeNull();
+  });
+});
+
+describe("QuietBar before the feed loads", () => {
+  const MESSAGE: UserMessage = { id: "qm_9", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "Kept from last time" };
+  const never = () => new Promise<never>(() => {});
+
+  /** What the pane attribute was at each layout pass after QuietBar's, the last moment before the browser paints. */
+  const seen: (string | null)[] = [];
+  function Probe() {
+    // A child's ref is attached before its parent's layout effect, so the
+    // probe finds the pane through its own element.
+    const own = useRef<HTMLSpanElement>(null);
+    useLayoutEffect(() => {
+      seen.push(own.current?.closest("[data-split-pane-id]")?.getAttribute(PANE_ATTRIBUTE) ?? null);
+    });
+    return <span ref={own} />;
+  }
+
+  /** A fake bb pane with QuietBar in its header and every part it looks for. */
+  function Pane({ threadId }: { threadId: string }) {
+    return (
+      <div data-split-pane-id="pane_1">
+        <QuietBar threadId={threadId} projectId="p" environment={null} />
+        <div>
+          <div data-page-scroll-viewport="">
+            <div data-scroll-attached="">
+              <div>bb timeline row</div>
+            </div>
+          </div>
+          <div data-scroll-footer="" />
+        </div>
+        <Probe />
+      </div>
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    seen.length = 0;
+  });
+
+  function start() {
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    window.localStorage.clear();
+    resetQuietCache();
+  }
+
+  it("hides bb's timeline on the first paint of a known quiet thread, before the feed answers", () => {
+    start();
+    rememberQuiet("thr_1", true);
+    const view = renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: never } as never });
+    expect(seen[0]).toBe("feed");
+    expect(seen.every((value) => value === "feed")).toBe(true);
+    expect(view.container.querySelector("[data-quiet-orchestrator-load='loading']")).not.toBeNull();
+  });
+
+  it("remembers quiet threads across app starts", async () => {
+    start();
+    const first = renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: () => feed(true) } as never });
+    await first.findByRole("button", { name: "Show activity" });
+    first.unmount();
+    resetQuietCache();
+    seen.length = 0;
+    renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: never } as never });
+    expect(seen[0]).toBe("feed");
+  });
+
+  it("shows a retry inside the feed when the feed fails, never bb's timeline", async () => {
+    start();
+    rememberQuiet("thr_1", true);
+    let fail = true;
+    const view = renderSlot(
+      { component: Pane },
+      { threadId: "thr_1" },
+      {
+        rpc: {
+          feed: () => {
+            if (fail) throw new Error("bb timed out");
+            return { ...feed(true), entries: [{ type: "message", message: MESSAGE }] };
+          },
+        } as never,
+      },
+    );
+    const retry = await view.findByRole("button", { name: "Retry" });
+    expect(view.container.querySelector<HTMLElement>("[data-split-pane-id]")?.getAttribute(PANE_ATTRIBUTE)).toBe("feed");
+    fail = false;
+    fireEvent.click(retry);
+    expect(await view.findByText("Kept from last time")).toBeTruthy();
+  });
+
+  it("shows a thread's last feed at once when switching back to it", async () => {
+    start();
+    const first = renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: () => ({ ...feed(true), entries: [{ type: "message", message: MESSAGE }] }) } as never });
+    await first.findByText("Kept from last time");
+    first.unmount();
+    const again = renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: never } as never });
+    expect(again.getByText("Kept from last time")).toBeTruthy();
+    expect(again.container.querySelector("[data-quiet-orchestrator-load]")).toBeNull();
   });
 });
