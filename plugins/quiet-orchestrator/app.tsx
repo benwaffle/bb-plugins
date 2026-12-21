@@ -486,13 +486,29 @@ function UserBubble({ prompt }: { prompt: UserPrompt }) {
   );
 }
 
+/**
+ * The agent's bubble: on the left, where the user's is on the right, on bb's
+ * opaque page background with a border and a small shadow, where the user's is
+ * recessed. `--background` is a solid colour in light and dark, so the bubble
+ * stays readable over a wallpaper. A status message's tone colours its left edge.
+ */
 export function MessageCard({ message, rpc }: { message: UserMessage; rpc: Rpc }) {
+  const edge: CSSProperties = message.kind === "status" ? { borderLeft: `3px solid ${TONE_COLORS[message.tone]}` } : {};
   return (
-    <article className="flex min-w-0 flex-col gap-1.5" data-quiet-orchestrator-message={message.kind}>
-      {message.kind === "markdown" ? <Markdown content={message.text} /> : null}
-      {message.kind === "status" ? <StatusCard message={message} /> : null}
-      {message.kind === "decision" ? <DecisionCard message={message} rpc={rpc} /> : null}
-      {message.kind === "html" ? <HtmlBlock message={message} /> : null}
+    <article
+      className={`mr-auto flex min-w-0 flex-col items-start gap-1 ${message.kind === "html" ? "w-full" : "max-w-[85%]"}`}
+      data-quiet-orchestrator-message={message.kind}
+    >
+      <div
+        data-quiet-orchestrator-bubble=""
+        className={`max-w-full min-w-0 rounded-xl rounded-bl-sm border border-border bg-background px-4 py-2.5 text-sm text-foreground shadow-sm ${message.kind === "html" ? "w-full" : "w-fit"}`}
+        style={edge}
+      >
+        {message.kind === "markdown" ? <Markdown content={message.text} /> : null}
+        {message.kind === "status" ? <StatusCard message={message} /> : null}
+        {message.kind === "decision" ? <DecisionCard message={message} rpc={rpc} /> : null}
+        {message.kind === "html" ? <HtmlBlock message={message} /> : null}
+      </div>
       <span className="text-[11px] text-muted-foreground">{timeLabel(message.createdAt)}</span>
     </article>
   );
@@ -505,15 +521,15 @@ function ToneDot({ tone }: { tone: Tone }) {
 function StatusCard({ message }: { message: Extract<UserMessage, { kind: "status" }> }) {
   const color = TONE_COLORS[message.tone];
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-background" style={{ borderLeft: `3px solid ${color}` }}>
-      <div className="flex items-center gap-2 px-4 pt-3">
+    <div className="flex min-w-0 flex-col">
+      <div className="flex items-center gap-2">
         <Icon name={TONE_ICONS[message.tone]} fallback="Info" className="size-4 shrink-0" style={{ color }} aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{message.title}</span>
         <span className="shrink-0 text-xs" style={{ color }}>
           {TONE_LABELS[message.tone]}
         </span>
       </div>
-      <div className="px-4 pt-1 pb-3 text-sm">
+      <div className="pt-1 text-sm">
         <Markdown content={message.text} />
         {message.items.length > 0 ? (
           <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0">
@@ -545,7 +561,7 @@ function DecisionCard({ message, rpc }: { message: Extract<UserMessage, { kind: 
     });
   };
   return (
-    <div className="rounded-xl border border-border bg-background px-4 py-3">
+    <div className="flex min-w-0 flex-col">
       <div className="flex items-start gap-2">
         <Icon name="MessageQuestion" className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1 text-sm">
