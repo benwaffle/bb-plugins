@@ -11,6 +11,13 @@ own messages and the messages the agent sends with `send_user_message`. A bar
 under the thread header has **Show activity**, which brings back bb's full
 timeline, and **Hide activity**, which returns to the clean view.
 
+While the agent works, the feed's last line says what it is doing, taken from
+the thread's activity with nothing for the agent to do: the tool call in
+flight (a command's description, so describe commands well), else its latest
+reply line, and "Waiting on N workers" while the thread is idle and its child
+threads run. That line is not a channel to the user; say what they must read
+with `send_user_message`.
+
 ## When you are the agent in a quiet thread
 
 Your instructions say so, and you have the `send_user_message` tool. Your

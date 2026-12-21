@@ -1,7 +1,8 @@
 import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { LIMITS, QUIET_KEY, REALTIME_CHANNEL, TOOL_NAME, answerText } from "./channel.js";
-import { rpcContract, toolParameters, type Feed, type UserMessage } from "./contract.js";
+import { EVENT_WINDOW, sameActivity, summarizeActivity, type ActivityEvent, type ActivityItem } from "./activity.js";
+import { ACTIVITY_CHANNEL, LIMITS, QUIET_KEY, REALTIME_CHANNEL, TOOL_NAME, answerText } from "./channel.js";
+import { rpcContract, toolParameters, type Activity, type Feed, type UserMessage } from "./contract.js";
 import { createPromptReader, mergeFeed, type ConversationMessage } from "./feed.js";
 import { quietInstructions } from "./instructions.js";
 import { deliveredText, parseToolInput } from "./messages.js";
@@ -11,6 +12,17 @@ const CLI_NAME = "quiet-orchestrator";
 const SKILL_NAME = "quiet-orchestrator";
 
 type ThreadMessage = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["message"]>>["message"];
+type ThreadEventRow = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["events"]["list"]>>[number];
+
+/** Workers listed per summary; a quiet thread with more shows only the count of these. */
+const MAX_WORKERS = 50;
+
+function activityEvent(row: ThreadEventRow): ActivityEvent | null {
+  if (row.type !== "item/started" && row.type !== "item/completed") return null;
+  // bb's item union is wide and grows; the summary reads a few optional fields.
+  const item = row.data.item as unknown as ActivityItem;
+  return { type: row.type, turnId: row.scope.kind === "turn" ? row.scope.turnId : null, item };
+}
 
 function conversationMessage(message: ThreadMessage): ConversationMessage | null {
   if (message.kind !== "conversation") return null;
@@ -54,6 +66,59 @@ export default function plugin(bb: BbPluginApi): void {
 
   const changed = (threadId: string) => bb.realtime.publish(REALTIME_CHANNEL, { threadId });
 
+  /** The last activity line published per quiet thread. */
+  const activities = new Map<string, Activity | null>();
+  /** Threads whose activity is being read, and whether another read was asked for meanwhile. */
+  const reading = new Map<string, { again: boolean }>();
+
+  async function readActivity(threadId: string): Promise<Activity | null> {
+    const thread = await bb.sdk.threads.get({ threadId });
+    if (thread.status === "active") {
+      const rows = await bb.sdk.threads.events.list({ threadId, types: ["item/started", "item/completed"], order: "desc", limit: EVENT_WINDOW });
+      const events = rows.map(activityEvent).filter((event) => event !== null);
+      return summarizeActivity({ active: true, events, workers: [] });
+    }
+    const children = await bb.sdk.threads.list({ parentThreadId: threadId, limit: MAX_WORKERS });
+    const workers = children.filter((child) => child.status === "active").map((child) => ({ title: child.title }));
+    return summarizeActivity({ active: false, events: [], workers });
+  }
+
+  /** Reads a quiet thread's activity and publishes it when it changed; reads asked for during a read run once after it. */
+  function updateActivity(threadId: string): void {
+    const running = reading.get(threadId);
+    if (running !== undefined) {
+      running.again = true;
+      return;
+    }
+    const state = { again: false };
+    reading.set(threadId, state);
+    void (async () => {
+      do {
+        state.again = false;
+        try {
+          if (!(await isQuiet(threadId))) {
+            activities.delete(threadId);
+            break;
+          }
+          const next = await readActivity(threadId);
+          if (!activities.has(threadId) || !sameActivity(activities.get(threadId) ?? null, next)) {
+            activities.set(threadId, next);
+            bb.realtime.publish(ACTIVITY_CHANNEL, { threadId, activity: next });
+          }
+        } catch (error) {
+          bb.log.warn(`could not read the activity of ${threadId}: ${String(error)}`);
+        }
+      } while (state.again);
+      reading.delete(threadId);
+    })();
+  }
+
+  /** A thread changed: update its own line, and its parent's when it is a worker. */
+  function threadChanged(thread: { id: string; parentThreadId: string | null }): void {
+    updateActivity(thread.id);
+    if (thread.parentThreadId !== null) updateActivity(thread.parentThreadId);
+  }
+
   async function isQuiet(threadId: string): Promise<boolean> {
     const metadata = await bb.sdk.threads.getPluginMetadata({ threadId, pluginId: bb.pluginId });
     return metadata[QUIET_KEY] === true;
@@ -70,10 +135,10 @@ export default function plugin(bb: BbPluginApi): void {
 
   async function feed(threadId: string): Promise<Feed> {
     const quiet = await isQuiet(threadId);
-    if (!quiet) return { threadId, quiet, entries: [], truncated: false };
-    const [{ prompts, truncated: promptsTruncated }, messages] = await Promise.all([reader.prompts(threadId), store.messages(threadId)]);
+    if (!quiet) return { threadId, quiet, entries: [], truncated: false, otherUserIds: [] };
+    const [{ prompts, otherIds, truncated: promptsTruncated }, messages] = await Promise.all([reader.prompts(threadId), store.messages(threadId)]);
     const { entries, truncated } = mergeFeed(prompts, messages);
-    return { threadId, quiet, entries, truncated: truncated || promptsTruncated };
+    return { threadId, quiet, entries, truncated: truncated || promptsTruncated, otherUserIds: otherIds };
   }
 
   async function answer(threadId: string, messageId: string, option: string): Promise<UserMessage> {
@@ -125,6 +190,12 @@ export default function plugin(bb: BbPluginApi): void {
 
   bb.rpc.register(rpcContract, {
     feed: ({ threadId }) => feed(threadId),
+    async activity({ threadId }) {
+      if (!(await isQuiet(threadId))) return { threadId, activity: null };
+      const activity = await readActivity(threadId);
+      activities.set(threadId, activity);
+      return { threadId, activity };
+    },
     async quietThreads({ threadIds }) {
       if (threadIds.length === 0) return { quiet: [] };
       const listed = await bb.sdk.threads.experimental_listPluginMetadata({ pluginId: bb.pluginId, threadIds });
@@ -137,7 +208,15 @@ export default function plugin(bb: BbPluginApi): void {
     answer: ({ threadId, messageId, option }) => answer(threadId, messageId, option),
   });
 
+  // bb sends at most one of these a second per thread while it records events.
+  bb.events.on("experimental_thread.events", ({ thread }) => threadChanged(thread));
+  bb.events.on("thread.active", ({ thread }) => threadChanged(thread));
+  bb.events.on("thread.idle", ({ thread }) => threadChanged(thread));
+  bb.events.on("thread.failed", ({ thread }) => threadChanged(thread));
+  bb.events.on("thread.archived", ({ thread }) => threadChanged(thread));
+
   bb.events.on("thread.deleted", async ({ thread }) => {
+    activities.delete(thread.id);
     reader.forget(thread.id);
     await store.deleteThread(thread.id);
   });

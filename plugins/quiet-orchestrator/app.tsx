@@ -13,9 +13,10 @@ import {
   useRpc,
 } from "@get-bb/plugin-sdk/app";
 import type { ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk";
-import { REALTIME_CHANNEL, type Tone } from "./channel";
-import type { Feed, FeedEntry, UserMessage, UserPrompt, rpcContract } from "./contract";
+import { ACTIVITY_CHANNEL, REALTIME_CHANNEL, type Tone } from "./channel";
+import type { Activity, Feed, FeedEntry, UserMessage, UserPrompt, rpcContract } from "./contract";
 import { MIN_FRAME_HEIGHT, frameDocument, reportedHeight } from "./frame";
+import { EMPTY_PENDING, reconcileFeed, type OutlinePrompt, type PendingState, type ShownEntry } from "./pending";
 
 /** Set on the thread pane while quiet mode draws the feed (`feed`) or shows bb's timeline (`activity`). */
 export const PANE_ATTRIBUTE = "data-quiet-orchestrator";
@@ -27,6 +28,23 @@ const FEED_ATTRIBUTE = "data-quiet-orchestrator-feed";
  * never changes a row's height after bb measured it.
  */
 export const PANE_CSS = `[${PANE_ATTRIBUTE}="feed"] [data-scroll-attached] > * { display: none !important; }`;
+
+const PULSE_ATTRIBUTE = "data-quiet-orchestrator-pulse";
+
+/**
+ * The working dot's pulse: opacity only, stepped like bb's own pulse so the
+ * compositor draws a few frames a cycle. It stops under reduced motion.
+ */
+export const MOTION_CSS = `@keyframes quiet-orchestrator-pulse { 50% { opacity: 0.3; } }
+[${PULSE_ATTRIBUTE}] { animation: quiet-orchestrator-pulse 1.6s steps(6, jump-none) infinite; }
+@media (prefers-reduced-motion: reduce) { [${PULSE_ATTRIBUTE}] { animation: none; } }`;
+
+/**
+ * bb's own class for its shining "Working..." label. It animates a mask on the
+ * compositor, pauses off screen, and drops the motion under reduced motion.
+ * Without it the label is plain text and the dot still pulses.
+ */
+const SHINE_CLASS = "bb-motion-shine";
 
 const TONE_COLORS: Record<Tone, string> = {
   info: "#3b82f6",
@@ -79,8 +97,12 @@ function timeLabel(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** The thread's feed, refreshed when the server says it changed, a prompt is added, or the agent starts or stops. */
-function useFeed(threadId: string): { feed: Feed | null; refresh: () => void } {
+/**
+ * The thread's feed, refreshed when the server says it changed, a prompt is
+ * added, or the agent starts or stops, and the user's messages from bb's live
+ * conversation outline, which has a message from the moment it is sent.
+ */
+function useFeed(threadId: string): { feed: Feed | null; outline: readonly OutlinePrompt[]; refresh: () => void } {
   const rpc = useRpc<typeof rpcContract>();
   const [feed, setFeed] = useState<Feed | null>(null);
   const latest = useRef(0);
@@ -107,7 +129,57 @@ function useFeed(threadId: string): { feed: Feed | null; refresh: () => void } {
     // Only a new prompt should refetch, not the feed this refresh produced.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outline.items]);
-  return { feed, refresh };
+  return { feed, outline: outline.items, refresh };
+}
+
+/** The feed with the user's messages bb shows but the server feed does not have yet. */
+function useShownEntries(feed: Feed | null, outline: readonly OutlinePrompt[]): ShownEntry[] {
+  const state = useRef<PendingState>(EMPTY_PENDING);
+  return useMemo(() => {
+    if (feed === null) return [];
+    const next = reconcileFeed(feed, outline, state.current, Date.now());
+    state.current = next.state;
+    return next.entries;
+  }, [feed, outline]);
+}
+
+function parseActivity(value: unknown): Activity | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { kind, text } = value as { kind?: unknown; text?: unknown };
+  if ((kind === "tool" || kind === "reply" || kind === "workers") && typeof text === "string" && text.length > 0) return { kind, text };
+  return null;
+}
+
+/** One line on what the agent is doing, pushed by the server as it changes. */
+function useActivity(threadId: string, enabled: boolean): Activity | null {
+  const rpc = useRpc<typeof rpcContract>();
+  const [activity, setActivity] = useState<Activity | null>(null);
+  const connection = useRealtimeConnectionState();
+  /** Counts pushes, so a read answered after a newer push does not replace it. */
+  const pushes = useRef(0);
+  useEffect(() => {
+    setActivity(null);
+    if (!enabled || connection !== "connected") return;
+    let live = true;
+    const before = pushes.current;
+    rpc
+      .call("activity", { threadId })
+      .then((result) => {
+        if (live && pushes.current === before) setActivity(result.activity);
+      })
+      .catch((error: unknown) => console.warn("quiet-orchestrator: could not read the activity", error));
+    return () => {
+      live = false;
+    };
+  }, [rpc, threadId, enabled, connection]);
+  useRealtime(ACTIVITY_CHANNEL, (payload) => {
+    if (typeof payload !== "object" || payload === null) return;
+    const message = payload as { threadId?: unknown; activity?: unknown };
+    if (message.threadId !== threadId) return;
+    pushes.current++;
+    setActivity(parseActivity(message.activity));
+  });
+  return activity;
 }
 
 interface PaneParts {
@@ -196,7 +268,8 @@ function useLayerBox({ stage, column, footer }: PaneParts): LayerBox | null {
 }
 
 export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
-  const { feed, refresh } = useFeed(threadId);
+  const { feed, outline, refresh } = useFeed(threadId);
+  const entries = useShownEntries(feed, outline);
   const rpc = useRpc<typeof rpcContract>();
   const thread = experimental_useThread(threadId);
   const working = thread.status === "ready" && thread.thread.status === "active";
@@ -205,6 +278,7 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
   const parts = usePaneParts(anchor);
   const box = useLayerBox(parts);
   const quiet = feed?.quiet === true;
+  const activity = useActivity(threadId, quiet);
   const { pane, stage } = parts;
   const pluginId = experimental_usePluginId();
 
@@ -228,12 +302,16 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
   };
   return (
     <div ref={setAnchor} className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
-      <style>{PANE_CSS}</style>
+      <style>{`${PANE_CSS}\n${MOTION_CSS}`}</style>
       <Icon name="EyeOff" className="size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0 truncate">
         {reveal ? "Quiet thread: showing all agent activity" : "Quiet thread: only your messages and messages sent to you"}
       </span>
-      {working ? <span className="shrink-0 text-foreground">· Working…</span> : null}
+      {working ? (
+        <span className="shrink-0 text-foreground">
+          · <span className={SHINE_CLASS}>Working…</span>
+        </span>
+      ) : null}
       <span className="flex-1" />
       <button
         type="button"
@@ -252,7 +330,14 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
               className="absolute top-0 right-0 left-0 z-20"
               style={{ bottom: box.bottom }}
             >
-              <FeedView feed={feed} rpc={rpc} working={working} column={{ left: box.left, width: box.width }} />
+              <FeedView
+                entries={entries}
+                truncated={feed.truncated}
+                rpc={rpc}
+                working={working}
+                activity={activity}
+                column={{ left: box.left, width: box.width }}
+              />
             </div>,
             stage,
           )
@@ -281,8 +366,41 @@ export function newestScrollTop({ scrollHeight, clientHeight, newestTop }: { scr
   return Math.max(0, Math.min(end, newestTop - FADE_PX));
 }
 
-export function FeedView({ feed, rpc, working, column }: { feed: Feed; rpc: Rpc; working: boolean; column: { left: number; width: number } | null }) {
-  const count = feed.entries.length;
+/** What the working line says: the activity, or that the agent is working. Null hides the line. */
+export function workingText(working: boolean, activity: Activity | null): string | null {
+  if (working) return activity === null || activity.kind === "workers" ? "Working…" : activity.text;
+  return activity?.kind === "workers" ? activity.text : null;
+}
+
+/** A pulsing dot and one shining, truncated line: bb's working row, with what the agent is doing. */
+export function WorkingLine({ working, activity }: { working: boolean; activity: Activity | null }) {
+  const text = workingText(working, activity);
+  if (text === null) return null;
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground" data-quiet-orchestrator-working={activity?.kind ?? "working"} title={text}>
+      <span aria-hidden {...{ [PULSE_ATTRIBUTE]: "" }} className="size-1.5 shrink-0 rounded-full bg-current" />
+      <span className={`${SHINE_CLASS} min-w-0 max-w-full truncate`}>{text}</span>
+    </div>
+  );
+}
+
+export function FeedView({
+  entries,
+  truncated,
+  rpc,
+  working,
+  activity,
+  column,
+}: {
+  entries: readonly ShownEntry[];
+  truncated: boolean;
+  rpc: Rpc;
+  working: boolean;
+  activity: Activity | null;
+  column: { left: number; width: number } | null;
+}) {
+  const count = entries.length;
+  const showsWorking = workingText(working, activity) !== null;
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -304,7 +422,7 @@ export function FeedView({ feed, rpc, working, column }: { feed: Feed; rpc: Rpc;
     observer.observe(inner);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [count, working]);
+  }, [count, showsWorking]);
   // Only the reader stops the follow. A scroll event can report a position
   // read after content grew but before the follow caught up, so a scroll the
   // reader did not start never turns following off.
@@ -333,18 +451,18 @@ export function FeedView({ feed, rpc, working, column }: { feed: Feed; rpc: Rpc;
       style={{ maskImage: FEED_MASK, WebkitMaskImage: FEED_MASK }}
     >
       <div ref={content} className="flex min-w-0 flex-col gap-5 px-4 pt-5 pb-10" style={columnStyle}>
-        {feed.truncated ? <p className="m-0 text-center text-xs text-muted-foreground">Older messages are not shown. Show activity to read the whole thread.</p> : null}
+        {truncated ? <p className="m-0 text-center text-xs text-muted-foreground">Older messages are not shown. Show activity to read the whole thread.</p> : null}
         {count === 0 ? (
           <p className="m-0 py-8 text-center text-sm text-muted-foreground">
             Nothing for you yet. The agent's work stays hidden; the messages it sends you appear here.
           </p>
         ) : null}
-        {feed.entries.map((entry) => (
-          <div key={entry.type === "user" ? entry.prompt.id : entry.message.id} {...{ [ENTRY_ATTRIBUTE]: "" }} className="flex min-w-0 flex-col">
+        {entries.map((entry) => (
+          <div key={entry.key} {...{ [ENTRY_ATTRIBUTE]: "" }} data-pending={entry.pending ? "" : undefined} className="flex min-w-0 flex-col">
             <FeedItem entry={entry} rpc={rpc} />
           </div>
         ))}
-        {working ? <p className="m-0 text-xs text-muted-foreground">Working…</p> : null}
+        <WorkingLine working={working} activity={activity} />
       </div>
     </div>
   );

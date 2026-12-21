@@ -1,7 +1,7 @@
 import { createFakePluginHost, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TOOL_NAME } from "./channel.js";
-import type { Feed, UserMessage } from "./contract.js";
+import type { Activity, Feed, UserMessage } from "./contract.js";
 import plugin from "./server.js";
 
 const THREAD = "thr_orch";
@@ -16,7 +16,20 @@ interface StoredPrompt {
   senderThreadId: string | null;
 }
 
+interface FakeEvent {
+  seq: number;
+  type: "item/started" | "item/completed";
+  turnId: string;
+  item: Record<string, unknown>;
+}
+
 function setup(options: { quiet?: boolean } = {}) {
+  const live = {
+    status: "active" as "active" | "idle",
+    events: [] as FakeEvent[],
+    children: [] as { id: string; title: string; status: "active" | "idle" }[],
+    eventReads: 0,
+  };
   const metadata = new Map<string, Record<string, unknown>>([[THREAD, options.quiet === false ? {} : { quiet: true }]]);
   const prompts: StoredPrompt[] = [
     { id: "msg_1", seq: 3, createdAt: 1_000, text: "Ship the release", initiator: "user", senderThreadId: null },
@@ -55,7 +68,20 @@ function setup(options: { quiet?: boolean } = {}) {
           sent.push({ threadId, text: input[0]?.text ?? "" });
           return {} as never;
         },
-        get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: PROJECT, providerId: "claude-code", environmentId: "env_1" }) as never,
+        get: async ({ threadId }: { threadId: string }) =>
+          makeThreadResponse({ id: threadId, projectId: PROJECT, providerId: "claude-code", environmentId: "env_1", status: live.status }) as never,
+        list: async ({ parentThreadId }: { parentThreadId?: string }) =>
+          (parentThreadId === THREAD ? live.children.map((child) => makeThreadResponse({ ...child, projectId: PROJECT, parentThreadId: THREAD })) : []) as never,
+        events: {
+          list: async ({ types, order }: { types?: readonly string[]; order?: "asc" | "desc" }) => {
+            live.eventReads++;
+            const rows = live.events
+              .filter((event) => types === undefined || types.includes(event.type))
+              .map((event) => ({ id: `ev_${event.seq}`, seq: event.seq, createdAt: event.seq, threadId: THREAD, type: event.type, scope: { kind: "turn", turnId: event.turnId }, data: { providerThreadId: "p", item: event.item } }));
+            return (order === "desc" ? rows.reverse() : rows) as never;
+          },
+          wait: async () => null as never,
+        },
         spawn: async (args: unknown) => {
           spawned.push(args);
           return makeThreadResponse({ id: "thr_new", projectId: PROJECT }) as never;
@@ -70,6 +96,7 @@ function setup(options: { quiet?: boolean } = {}) {
     harness.resolveAgentConfiguration(makePluginAgentConfigurationContext({ pluginMetadata: pluginMetadata as never, thread: { id: THREAD }, project: { id: PROJECT } }));
   return {
     harness,
+    live,
     metadata,
     prompts,
     sent,
@@ -78,6 +105,7 @@ function setup(options: { quiet?: boolean } = {}) {
     send,
     configure,
     feed: () => harness.callRpc("feed", { threadId: THREAD }) as Promise<Feed>,
+    activity: () => harness.callRpc("activity", { threadId: THREAD }) as Promise<{ threadId: string; activity: Activity | null }>,
     cli: (...argv: string[]) => harness.runCli(argv, { threadId: THREAD, projectId: PROJECT }),
   };
 }
@@ -161,6 +189,11 @@ describe(TOOL_NAME, () => {
     ]);
   });
 
+  it("names the user-role messages it leaves out, so the app does not wait for them", async () => {
+    const t = setup();
+    expect((await t.feed()).otherUserIds).toEqual(["msg_2"]);
+  });
+
   it("reads each prompt once across feed refreshes", async () => {
     const t = setup();
     await t.feed();
@@ -181,7 +214,7 @@ describe(TOOL_NAME, () => {
     const result = await t.send({ text: "hi" });
     expect(result).toMatchObject({ isError: true });
     expect(textOf(result)).toContain("Quiet mode is off");
-    expect(await t.feed()).toEqual({ threadId: THREAD, quiet: false, entries: [], truncated: false });
+    expect(await t.feed()).toEqual({ threadId: THREAD, quiet: false, entries: [], truncated: false, otherUserIds: [] });
   });
 });
 
@@ -255,5 +288,68 @@ describe("cleanup", () => {
     await t.send({ text: "one" });
     await t.harness.emitThreadEvent("thread.deleted", { thread: makeThreadResponse({ id: THREAD }) } as never);
     expect((await t.cli("status", "--json")).stdout).toContain('"messages":0');
+  });
+});
+
+describe("activity", () => {
+  const bash = (seq: number, id: string, description: string, type: FakeEvent["type"] = "item/started"): FakeEvent => ({
+    seq,
+    type,
+    turnId: "turn_1",
+    item: { type: "commandExecution", id, command: "sleep 15", cwd: "/w", description, status: type === "item/started" ? "inProgress" : "completed", approvalStatus: null },
+  });
+
+  it("reports the command in flight while the agent works", async () => {
+    const t = setup();
+    t.live.events = [bash(1, "c1", "Waiting through step 1 of 20"), bash(2, "c1", "Waiting through step 1 of 20", "item/completed"), bash(3, "c2", "Waiting through step 2 of 20")];
+    expect(await t.activity()).toEqual({ threadId: THREAD, activity: { kind: "tool", text: "Waiting through step 2 of 20" } });
+  });
+
+  it("names the running workers once the thread is idle", async () => {
+    const t = setup();
+    t.live.status = "idle";
+    t.live.children = [
+      { id: "thr_w1", title: "web", status: "active" },
+      { id: "thr_w2", title: "api", status: "idle" },
+      { id: "thr_w3", title: "docs", status: "active" },
+    ];
+    expect((await t.activity()).activity).toEqual({ kind: "workers", text: "Waiting on 2 workers: web, docs" });
+  });
+
+  it("publishes a changed line after bb records events, and stays quiet when nothing changed", async () => {
+    const t = setup();
+    t.live.events = [bash(1, "c1", "Waiting through step 1 of 20")];
+    const thread = makeThreadResponse({ id: THREAD, projectId: PROJECT, status: "active" });
+    const published = () => t.harness.realtimeSignals.filter((signal) => signal.channel === "activity");
+    await t.harness.behavior.emitThreadEvent("experimental_thread.events", { thread, sequence: 1 } as never);
+    await vi.waitFor(() => expect(published()).toHaveLength(1));
+    expect(published()[0]?.payload).toEqual({ threadId: THREAD, activity: { kind: "tool", text: "Waiting through step 1 of 20" } });
+    await t.harness.behavior.emitThreadEvent("experimental_thread.events", { thread, sequence: 2 } as never);
+    await vi.waitFor(() => expect(t.live.eventReads).toBe(2));
+    expect(published()).toHaveLength(1);
+    t.live.events.push(bash(2, "c1", "Waiting through step 1 of 20", "item/completed"));
+    await t.harness.behavior.emitThreadEvent("experimental_thread.events", { thread, sequence: 3 } as never);
+    await vi.waitFor(() => expect(published()).toHaveLength(2));
+    expect(published()[1]?.payload).toEqual({ threadId: THREAD, activity: null });
+  });
+
+  it("updates a quiet parent when one of its workers starts or stops", async () => {
+    const t = setup();
+    t.live.status = "idle";
+    t.live.children = [{ id: "thr_w1", title: "web", status: "active" }];
+    const worker = makeThreadResponse({ id: "thr_w1", projectId: PROJECT, parentThreadId: THREAD, status: "active" });
+    await t.harness.behavior.emitThreadEvent("thread.active", { thread: worker } as never);
+    await vi.waitFor(() =>
+      expect(t.harness.realtimeSignals).toContainEqual({ channel: "activity", payload: { threadId: THREAD, activity: { kind: "workers", text: "Waiting on 1 worker: web" } } }),
+    );
+  });
+
+  it("sends nothing for a thread that is not quiet", async () => {
+    const t = setup({ quiet: false });
+    t.live.events = [bash(1, "c1", "Waiting")];
+    expect((await t.activity()).activity).toBeNull();
+    await t.harness.behavior.emitThreadEvent("experimental_thread.events", { thread: makeThreadResponse({ id: THREAD, projectId: PROJECT }), sequence: 1 } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(t.harness.realtimeSignals.filter((signal) => signal.channel === "activity")).toEqual([]);
   });
 });

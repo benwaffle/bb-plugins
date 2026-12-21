@@ -7,6 +7,9 @@
 /** Realtime channel; payload `{ threadId }` when that thread's feed or mode changes. */
 export const REALTIME_CHANNEL = "changed";
 
+/** Realtime channel; payload `{ threadId, activity }` when that thread's activity line changes. */
+export const ACTIVITY_CHANNEL = "activity";
+
 /** The agent tool that shows a message to the user in a quiet thread. */
 export const TOOL_NAME = "send_user_message";
 
