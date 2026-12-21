@@ -113,12 +113,14 @@ export default function plugin(bb: BbPluginApi): void {
     },
   });
 
-  // Every thread gets the skill, so any agent can start or switch a quiet thread;
-  // only quiet threads get the tool and the instructions.
+  // Only quiet threads get anything from this plugin: the tool, the skill, and
+  // the instructions. Other threads get an empty selection. bb reads this when
+  // a provider session starts, so turning quiet mode off removes all three
+  // from the thread's next session.
   bb.agents.configure((context) =>
     context.pluginMetadata[QUIET_KEY] === true
       ? { tools: [TOOL_NAME], skills: [SKILL_NAME], instructions: quietInstructions(projectInstructions.get(context.project.id) ?? null) }
-      : { tools: [], skills: [SKILL_NAME] },
+      : { tools: [], skills: [] },
   );
 
   bb.rpc.register(rpcContract, {
