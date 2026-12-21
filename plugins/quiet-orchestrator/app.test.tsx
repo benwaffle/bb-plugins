@@ -20,6 +20,25 @@ function feed(quiet: boolean): Feed {
 }
 
 describe("MessageCard", () => {
+  it("draws every kind in one opaque bubble on the agent's side", () => {
+    const messages: UserMessage[] = [
+      { id: "qm_m", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "Done." },
+      DECISION,
+      { id: "qm_s", threadId: "thr_1", createdAt: 0, kind: "status", title: "Workers", text: "ok", tone: "success", items: [] },
+      { id: "qm_h", threadId: "thr_1", createdAt: 0, kind: "html", title: null, text: "Chart", html: "<p>x</p>" },
+    ];
+    for (const message of messages) {
+      const view = renderSlot({ component: Card }, { message }, { rpc: {} as never });
+      const article = view.container.querySelector<HTMLElement>(`[data-quiet-orchestrator-message="${message.kind}"]`);
+      const bubbles = view.container.querySelectorAll<HTMLElement>("[data-quiet-orchestrator-bubble]");
+      expect(bubbles).toHaveLength(1);
+      expect(article?.className).toContain("mr-auto");
+      expect(bubbles[0]?.className).toContain("bg-background");
+      expect(bubbles[0]?.className).toContain("border");
+      view.unmount();
+    }
+  });
+
   it("sends the picked option once and locks the other options", async () => {
     const answers: unknown[] = [];
     const view = renderSlot(
