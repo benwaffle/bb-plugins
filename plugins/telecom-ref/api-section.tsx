@@ -1,4 +1,6 @@
 import { Fragment, useState } from "react";
+import { API_DOCS_RELEASE, apiDocsSpecName } from "./api-docs";
+import { hasApiDocsSpec, OpenApiDocsButton, useApiDocsManifest } from "./api-docs-page";
 import { apiRows, callbackRows, pathShape, type ApiRow } from "./api";
 import type { Dataset } from "./dataset";
 import { bodyText, parameterLine, resolveResponse, SCHEMA_BRIEF, SCHEMA_FULL, schemaLines } from "./schema";
@@ -117,8 +119,12 @@ function matches(row: ApiRow, filter: string): boolean {
     .includes(wanted) || pathShape(row.operation.path).includes(pathShape(wanted));
 }
 
-/** One API: base URI and source, then every method and path with its stage-2 operation; a row opens its details. */
-function ApiTable({ service, api, components }: { service: ServiceEntity; api: ServiceApi; components: Components }) {
+/**
+ * One API: base URI and source, then every method and path with its stage-2
+ * operation; a row opens its details. `docsSpec` names the API's spec in the
+ * full API docs, when they have it.
+ */
+function ApiTable({ service, api, components, docsSpec }: { service: ServiceEntity; api: ServiceApi; components: Components; docsSpec: string | null }) {
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const rows = apiRows(service, api);
@@ -131,7 +137,8 @@ function ApiTable({ service, api, components }: { service: ServiceEntity; api: S
           HTTP API · {api.name ?? api.file}
           {api.version ? ` ${api.version}` : ""} · {rows.length}
         </h2>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-2">
+          {docsSpec ? <OpenApiDocsButton spec={docsSpec} release={API_DOCS_RELEASE} /> : null}
           <SpecPill spec={api.spec} />
         </span>
       </div>
@@ -238,8 +245,13 @@ export function OperationHttpCell({ operation }: { operation: ServiceEntity["ope
   );
 }
 
-/** Every API of a service, and the stage-2 operations no API maps. */
+/**
+ * Every API of a service, and the stage-2 operations no API maps, under a
+ * header that opens the full API docs. The tables are the Rel-18 lookup data;
+ * the full docs are a later release.
+ */
 export function ServiceApis({ entity, dataset }: { entity: ServiceEntity; dataset: Dataset }) {
+  const manifest = useApiDocsManifest();
   if (entity.apis.length === 0) {
     return entity.apiNote ? (
       <section className="space-y-2.5">
@@ -251,8 +263,22 @@ export function ServiceApis({ entity, dataset }: { entity: ServiceEntity; datase
   const via = entity.operations.filter((operation) => operation.via);
   return (
     <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-foreground/[0.03] px-3 py-2">
+        <p className="text-xs text-muted-foreground">
+          The HTTP API tables below are the Rel-18 lookup data. The full 3GPP 5G API docs, every spec browsable with schemas and examples, are {API_DOCS_RELEASE}.
+        </p>
+        <span className="ml-auto">
+          <OpenApiDocsButton release={API_DOCS_RELEASE} />
+        </span>
+      </div>
       {entity.apis.map((api) => (
-        <ApiTable key={api.file} service={entity} api={api} components={dataset.components} />
+        <ApiTable
+          key={api.file}
+          service={entity}
+          api={api}
+          components={dataset.components}
+          docsSpec={hasApiDocsSpec(manifest, api.file) ? apiDocsSpecName(api.file) : null}
+        />
       ))}
       {via.map((operation) => (
         <p key={operation.name} className="text-sm text-muted-foreground">

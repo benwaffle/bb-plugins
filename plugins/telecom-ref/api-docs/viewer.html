@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="<!--@csp-->">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3GPP 5G APIs</title>
+<style><!--@chrome.css--></style>
+<script id="g5-data" type="application/json"><!--@data--></script>
+<script>
+// Sandboxed without allow-same-origin, touching localStorage or sessionStorage
+// throws, and scalar.js fails while loading. Per-page in-memory storage stands
+// in, so settings such as the sort order last only as long as the page.
+for (const key of ["localStorage", "sessionStorage"]) {
+  try { window[key].length; } catch {
+    const data = new Map();
+    const mem = {
+      get length() { return data.size; },
+      key: (i) => [...data.keys()][i] ?? null,
+      getItem: (k) => (data.has(String(k)) ? data.get(String(k)) : null),
+      setItem: (k, v) => { data.set(String(k), String(v)); },
+      removeItem: (k) => { data.delete(String(k)); },
+      clear: () => data.clear(),
+    };
+    Object.defineProperty(window, key, { configurable: true, get: () => mem });
+  }
+}
+</script>
+<script><!--@chrome.js--></script>
+<script id="g5-scalar" type="application/json"><!--@scalar--></script>
+<script>
+// scalar.js arrives as a JSON string (null on the spec list) and runs from here,
+// so its source never has to be safe to embed in HTML.
+{ const source = JSON.parse(document.getElementById("g5-scalar").textContent); if (source) { const s = document.createElement("script"); s.textContent = source; document.head.append(s); } }
+</script>
+</head>
+<body>
+<div id="scalar-app"></div>
+<script>
+// Single-page viewer for the 3GPP 5G OpenAPI data, shown in a sandboxed
+// iframe. The host page writes everything it needs into #g5-data:
+//   { release, manifest, dark, spec: null }                 grouped, sortable list of every spec
+//   { release, manifest, dark, spec, doc, anchor }          Scalar reference for one spec
+// The page makes no requests. Opening another spec, going back to the list,
+// following an external link, and the current anchor all go to the host
+// through G5.post.
+(() => {
+  const { el, specLink, routesOf, mountNav, routesPlugin, followAnchor, pageUrl } = window.G5;
+  const data = JSON.parse(document.getElementById("g5-data").textContent);
+  const { manifest } = data;
+  document.documentElement.classList.toggle("g5-dark", data.dark);
+  const fail = (msg) => { document.body.className = "g5-index"; document.body.replaceChildren(el("p", { class: "g5-error" }, msg)); };
+
+  if (data.spec) return showSpec(data.spec, data.doc, data.anchor);
+  return showIndex();
+
+  function showSpec(name, doc, anchor) {
+    const entry = manifest.specs.find((s) => s.name === name);
+    if (!entry || !doc) return fail(`Unknown spec "${name}".`);
+    const page = { name, branch: manifest.release, title: entry.title, version: entry.version, ts: entry.ts, routes: routesOf(doc) };
+    document.title = `${entry.title} · 3GPP ${manifest.release}`;
+    mountNav(page, manifest.specs);
+    if (anchor) history.replaceState(null, "", pageUrl(anchor));
+    if (!window.Scalar) return fail("scalar.js did not load.");
+    Scalar.createApiReference("#scalar-app", {
+      content: doc,
+      darkMode: data.dark,
+      forceDarkModeState: data.dark ? "dark" : "light",
+      hideDarkModeToggle: true,
+      withDefaultFonts: false,
+      hideClientButton: true,
+      hideTestRequestButton: true,
+      documentDownloadType: "none",
+      showDeveloperTools: "never",
+      agent: { disabled: true },
+      telemetry: false,
+      defaultOpenAllTags: false,
+      operationTitleSource: "path",
+      showOperationId: true,
+      plugins: [routesPlugin(page)],
+    });
+    followAnchor();
+  }
+
+  function showIndex() {
+    document.title = `3GPP 5G APIs ${manifest.release}`;
+    document.body.className = "g5-index";
+    const groups = new Map();
+    for (const s of manifest.specs) {
+      if (!groups.has(s.groupKey)) groups.set(s.groupKey, { ...manifest.groups[s.groupKey], key: s.groupKey, specs: [] });
+      groups.get(s.groupKey).specs.push(s);
+    }
+    const totalOps = manifest.specs.reduce((n, s) => n + s.operations, 0);
+    const sortSeg = el("span", { class: "g5-seg", id: "sort" },
+      ...[["popular", "Popular"], ["readme", "3GPP order"], ["az", "A–Z"]].map(([k, t]) => el("button", { "data-k": k }, t)));
+    sortSeg.firstChild.title = "Core 5GC NFs first, then by how many other specs reference them";
+    const q = el("input", { id: "q", placeholder: "Filter by name, NF, spec number or file (e.g. namf, 29.512, policy)…", autofocus: "" });
+    const grid = el("main", { class: "g5-index-grid" });
+    const sections = [...groups.values()].map((g) => {
+      const items = g.specs.map((s) => {
+        const meta = [s.name, s.ts && `TS ${s.ts}`, `v${s.version}`, s.operations && `${s.operations} routes`, s.usedBy && `used by ${s.usedBy}`].filter(Boolean).join(" · ");
+        const li = el("li", {}, specLink(s.name, s.label), el("span", { class: "meta" }, meta));
+        li.dataset.s = `${s.label} ${s.name} ${s.title} ${s.ts} ${g.name}`.toLowerCase();
+        li._spec = s;
+        return li;
+      });
+      const section = el("section", {}, el("h2", {}, g.name), el("ul", {}, ...items));
+      section._group = g;
+      return section;
+    });
+    const header = el("header", { class: "g5-index-head" },
+      el("div", { class: "g5-index-title" }, el("h1", {}, `3GPP 5G Core OpenAPI · ${manifest.release}`), sortSeg),
+      el("div", { class: "g5-sub" }, `${manifest.specs.length} specs · ${totalOps} routes · forge.3gpp.org/rep/all/5G_APIs @ ${manifest.commit.slice(0, 8)} · built ${manifest.builtAt.slice(0, 10)}`),
+      q);
+    document.body.replaceChildren(header, grid);
+
+    q.oninput = () => {
+      const v = q.value.toLowerCase().trim();
+      for (const s of sections) {
+        let n = 0;
+        for (const li of s.querySelectorAll("li")) { const m = !v || li.dataset.s.includes(v); li.hidden = !m; n += m; }
+        s.hidden = !n;
+      }
+    };
+    // Group order: popular = core NFs in fixed order, then by references from other specs; "Other" stays last.
+    const groupCmp = {
+      popular: (a, b) => a.popularity - b.popularity,
+      readme: (a, b) => a.order - b.order,
+      az: (a, b) => a.name.localeCompare(b.name),
+    };
+    const specCmp = {
+      popular: (a, b) => a.popularity - b.popularity,
+      readme: (a, b) => a.order - b.order,
+      az: (a, b) => a.label.localeCompare(b.label),
+    };
+    const setSort = (k) => {
+      localStorage.setItem("g5-sort", k);
+      for (const b of sortSeg.children) b.classList.toggle("on", b.dataset.k === k);
+      const sorted = sections.filter((s) => !s._group.other).sort((a, b) => groupCmp[k](a._group, b._group));
+      for (const s of [...sorted, ...sections.filter((s) => s._group.other)]) {
+        const ul = s.querySelector("ul");
+        for (const li of [...ul.children].sort((a, b) => specCmp[k](a._spec, b._spec))) ul.append(li);
+        grid.append(s);
+      }
+    };
+    for (const b of sortSeg.children) b.onclick = () => setSort(b.dataset.k);
+    setSort(localStorage.getItem("g5-sort") || "popular");
+  }
+})();
+</script>
+</body>
+</html>

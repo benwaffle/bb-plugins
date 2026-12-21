@@ -59,6 +59,16 @@ bb plugin install path:. --plugin telecom-ref
 - The command palette (Mod+Shift+P) has **Telecom reference: search…**
   (default shortcut Mod+Alt+K) and **Telecom reference: look up selected
   text**.
+- **5G API docs** (on the search page, the sidebar, the palette, and each
+  SBI service page with an API) opens the full 3GPP 5G Core OpenAPI docs: all 472 specs
+  of the 3GPP forge `5G_APIs` repository at release REL-19, grouped by
+  network function, each one browsable in the [Scalar](https://github.com/scalar/scalar)
+  API reference with a filterable table of its routes. A service page's
+  **Open full API docs** opens the index from the HTTP API header, and the
+  spec of each of its APIs from that API's row. These docs are REL-19; the
+  rest of the reference, the HTTP API tables of the service pages included,
+  and `telecom_ref_lookup` are Rel-18. Each spec and operation has its own
+  page, as `/plugins/telecom-ref/ref/api-docs/TS29502_Nsmf_PDUSession/tag/sm-contexts-collection/POST/sm-contexts`.
 - Agents get the `telecom_ref_lookup` tool and the `bb telecom-ref` CLI; see
   [skills/telecom-ref/SKILL.md](skills/telecom-ref/SKILL.md).
 
@@ -152,6 +162,49 @@ ABNF, merges the curated YAML in `data/curated/`, computes the reverse
 cross-links and the search index, writes `data/*.json`, and runs the dataset
 validator in `dataset.test.ts`, which fails on any dangling cross-link.
 `--offline` rebuilds from the cache.
+
+## Full API docs
+
+`api-docs/` holds what the docs page shows:
+
+- `specs.jsonl.br`: every spec of the forge `5G_APIs` repository bundled to
+  one OpenAPI document with `@redocly/cli`, behind a manifest (release, forge
+  commit, groups, per-spec metadata), one JSON document per line, compressed
+  with brotli (29 MB of JSON, 0.6 MB compressed). The plugin server
+  decompresses it on first use and keeps it in memory.
+- `viewer.html`, `chrome.js`, `chrome.css`: the viewer page, its index, the
+  nav bar, and the routes table.
+- `scalar.js`: `@scalar/api-reference` 1.89.0, `dist/browser/standalone.js`,
+  unmodified; `THIRD_PARTY.txt` has its license and sha256, which
+  `api-docs.test.ts` checks.
+
+The committed archive is release REL-19 at forge commit
+`e4979d6e1d0d181b5a97cc4732855128a1772e64`
+(<https://forge.3gpp.org/rep/all/5G_APIs>).
+
+The page asks the plugin server for these over the plugin's rpc methods and
+writes one self-contained document per view into an iframe's `srcdoc`:
+the viewer, Scalar, the manifest, and the spec, with nothing left to load.
+The iframe is sandboxed with `allow-scripts` only, so Scalar runs in an
+opaque origin with no access to bb's cookies, storage, or APIs, and the
+document's Content-Security-Policy (`default-src 'none'`, inline scripts and
+styles, `data:` images and fonts, `connect-src 'none'`) refuses every
+network request. Links come back to the page as messages: a spec or the
+index navigates the panel, an http(s) link opens in the browser through bb,
+and the operation scrolled to is kept in the panel route.
+
+To rebuild the archive from forge.3gpp.org (needs git, node, and network
+access to forge.3gpp.org and the npm registry):
+
+```sh
+tools/api-docs/build.sh                  # REL-19 into api-docs/
+tools/api-docs/build.sh --branch REL-20  # another 5G_APIs branch
+```
+
+It clones `5G_APIs` into `tools/api-docs/.cache/`, bundles each spec,
+repairs the YAML defects some upstream files have (`normalize.mjs`), and
+writes `specs.jsonl.br`, `scalar.js`, and `THIRD_PARTY.txt` (`emit.mjs`).
+Another branch also needs `API_DOCS_RELEASE` in `api-docs.ts` updated.
 
 ## Diagrams
 

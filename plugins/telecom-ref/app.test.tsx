@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PluginNavPanelRegistration } from "@get-bb/plugin-sdk/app";
+import type { PluginRpcTestHandlers } from "@get-bb/plugin-sdk/testing/app";
+import { rpcContract } from "./contract";
 
 let panel: PluginNavPanelRegistration;
 
@@ -144,6 +146,56 @@ describe("GTP entry pages", () => {
     const view = renderSlot(panel, { subPath: "proto/GTP-U" });
     expect(view.getByRole("heading", { name: "Header" })).toBeTruthy();
     expect(view.getByText("PN (N-PDU Number flag)")).toBeTruthy();
+    view.unmount();
+  });
+});
+
+describe("full API docs", () => {
+  const manifest = {
+    release: "REL-19",
+    commit: "e4979d6e1d0d181b5a97cc4732855128a1772e64",
+    source: "https://forge.3gpp.org/rep/all/5G_APIs",
+    builtAt: "2026-12-21T00:00:00.000Z",
+    viewer: { scalar: "1.89.0" },
+    groups: [{ name: "SMF", nf: "SMF", order: 0, popularity: 1 }],
+    specs: [
+      { name: "TS29502_Nsmf_PDUSession", label: "PDU Session", title: "Nsmf_PDUSession", ts: "29.502", version: "1.4.0", group: "SMF", groupKey: 0, order: 0, popularity: 1, operations: 12, usedBy: 3, file: "TS29502_Nsmf_PDUSession.json" },
+    ],
+  };
+  const rpc: PluginRpcTestHandlers<typeof rpcContract> = {
+    docsManifest: () => manifest,
+    docsSpec: ({ name }) => ({ doc: name === "TS29502_Nsmf_PDUSession" ? JSON.stringify({ openapi: "3.0.0", paths: {} }) : null }),
+    docsShell: () => ({ template: '<meta http-equiv="Content-Security-Policy" content="<!--@csp-->"><style><!--@chrome.css--></style><script><!--@chrome.js--></script><script id="g5-data" type="application/json"><!--@data--></script><script id="g5-scalar" type="application/json"><!--@scalar--></script>', css: "", js: "" }),
+    docsScalar: () => ({ source: "window.Scalar = {}" }),
+  };
+
+  it("opens the index from a service's API header and its spec from the API's own row", async () => {
+    const view = renderSlot(panel, { subPath: "svc/Nsmf_PDUSession" }, { rpc, experimental_rpcContract: rpcContract });
+    // The index action shows at once; the spec action once the manifest says the docs have the API.
+    await waitFor(() => expect(view.getAllByRole("button", { name: /Open full API docs/ })).toHaveLength(2));
+    const buttons = view.getAllByRole("button", { name: /Open full API docs/ });
+    fireEvent.click(buttons[0]!);
+    expect(view.navigateCalls.at(-1)).toEqual({ method: "toPluginPanel", path: "ref", options: { subPath: "api-docs" } });
+    fireEvent.click(buttons[1]!);
+    expect(view.navigateCalls.at(-1)).toEqual({ method: "toPluginPanel", path: "ref", options: { subPath: "api-docs/TS29502_Nsmf_PDUSession" } });
+    view.unmount();
+  });
+
+  it("shows a spec in an iframe sandboxed to scripts only, with the network-free policy", async () => {
+    const view = renderSlot(panel, { subPath: "api-docs/TS29502_Nsmf_PDUSession/tag/a/POST/sm-contexts" }, { rpc, experimental_rpcContract: rpcContract });
+    const frame = (await view.findByTitle("Nsmf_PDUSession API docs")) as HTMLIFrameElement;
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    const srcdoc = frame.getAttribute("srcdoc") ?? "";
+    expect(srcdoc).toContain("default-src 'none'");
+    expect(srcdoc).toContain('"anchor":"tag/a/POST/sm-contexts"');
+    expect(srcdoc).toContain(JSON.stringify("window.Scalar = {}"));
+    expect(view.getByText(/use Rel-18/)).toBeTruthy();
+    view.unmount();
+  });
+
+  it("says so when the spec is not in the docs", async () => {
+    const view = renderSlot(panel, { subPath: "api-docs/TS00000_Missing" }, { rpc, experimental_rpcContract: rpcContract });
+    expect(await view.findByText(/No spec named “TS00000_Missing” in the REL-19 docs/)).toBeTruthy();
     view.unmount();
   });
 });
