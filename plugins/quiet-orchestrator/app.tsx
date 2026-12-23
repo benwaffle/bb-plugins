@@ -897,6 +897,33 @@ function useQuietThreads(threadIds: readonly string[]): { quiet: ReadonlySet<str
   return useMemo(() => ({ quiet, set }), [quiet, set]);
 }
 
+/** The quiet and coordinator thread ids among `threadIds`, kept current, for the thread menu. */
+function useThreadModes(threadIds: readonly string[]) {
+  const quiet = useQuietThreads(threadIds);
+  const rpc = useRpc<typeof rpcContract>();
+  const [coordinator, setCoordinatorIds] = useState<ReadonlySet<string>>(new Set());
+  const key = threadIds.join(",");
+  const load = useCallback(() => {
+    if (key.length === 0) return;
+    rpc
+      .call("coordinatorThreads", { threadIds: key.split(",").slice(0, 500) })
+      .then((result) => setCoordinatorIds(new Set(result.coordinator)))
+      .catch((error: unknown) => console.warn("quiet-orchestrator: could not read coordinator threads", error));
+  }, [rpc, key]);
+  useEffect(load, [load]);
+  useRealtime(REALTIME_CHANNEL, load);
+  const setRole = useCallback(
+    (threadId: string, on: boolean) => {
+      rpc
+        .call("setRole", { threadId, role: on ? "coordinator" : "none" })
+        .then(load)
+        .catch((error: unknown) => experimental_showErrorToast({ error, fallbackMessage: "Could not change the coordinator role" }));
+    },
+    [rpc, load],
+  );
+  return useMemo(() => ({ ...quiet, coordinator, setRole }), [quiet, coordinator, setRole]);
+}
+
 export default definePluginApp((app) => {
   app.slots.experimental_threadHeaderRow({ id: "quiet-bar", order: 0, component: QuietBar });
   app.slots.experimental_threadAction({
@@ -904,7 +931,7 @@ export default definePluginApp((app) => {
     title: "Quiet mode",
     icon: "EyeOff",
     group: "3_settings",
-    useData: ({ threadIds }) => useQuietThreads(threadIds),
+    useData: ({ threadIds }) => useThreadModes(threadIds),
     item: ({ thread, data }) => {
       const on = data.quiet.has(thread.id);
       return {
@@ -912,6 +939,24 @@ export default definePluginApp((app) => {
         detail: on ? "Show the agent's replies and tool calls again" : "Hide the agent's work; show only messages it sends you",
         icon: on ? "Eye" : "EyeOff",
         run: () => data.set(thread.id, !on),
+      };
+    },
+  });
+  app.slots.experimental_threadAction({
+    id: "coordinator-role",
+    title: "Coordinator role",
+    icon: "Layers",
+    group: "3_settings",
+    useData: ({ threadIds }) => useThreadModes(threadIds),
+    item: ({ thread, data }) => {
+      // The role applies only to quiet threads, so it is offered only there.
+      if (!data.quiet.has(thread.id)) return null;
+      const on = data.coordinator.has(thread.id);
+      return {
+        label: on ? "Turn off coordinator role" : "Turn on coordinator role",
+        detail: on ? "Stop delegating to worker threads; applies when the agent's session next starts" : "Delegate the work to worker threads; applies when the agent's session next starts",
+        icon: "Layers",
+        run: () => data.setRole(thread.id, !on),
       };
     },
   });

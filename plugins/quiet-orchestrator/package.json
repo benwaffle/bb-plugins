@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Quiet threads: the agent's work is hidden, and you see only your own messages and the ones it sends you with send_user_message.",
+  "description": "Projects: a coordinator thread that delegates the work to worker threads and hides it, so you see only your own messages and the reports it sends you with send_user_message.",
   "license": "MIT",
   "author": "Ben Iofel",
   "homepage": "https://github.com/benwaffle/bb-plugins/tree/main/plugins/quiet-orchestrator#readme",
@@ -20,6 +20,8 @@
     "bb-plugin",
     "orchestrator",
     "quiet",
+    "projects",
+    "coordinator",
     "agent-tool"
   ],
   "engines": {
@@ -27,8 +29,8 @@
     "bbPluginSdk": ">=0.6.255"
   },
   "bb": {
-    "name": "Quiet orchestrator",
-    "description": "Quiet threads: the agent's work is hidden, and you see only your own messages and the ones it sends you.",
+    "name": "Projects",
+    "description": "A coordinator thread with hidden work: it delegates to worker threads, and you see only your own messages and the reports it sends you.",
     "branding": {
       "icon": "EyeOff"
     },
@@ -56,6 +58,7 @@
     "instructions.ts",
     "messages.ts",
     "pending.ts",
+    "role.ts",
     "store.ts"
   ],
   "scripts": {

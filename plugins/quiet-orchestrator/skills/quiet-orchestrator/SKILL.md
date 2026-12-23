@@ -1,9 +1,20 @@
 ---
 name: quiet-orchestrator
-description: "Run a quiet thread, where the user sees only their own messages and what the agent sends with send_user_message (markdown, a decision with options, a status card, or a small HTML block). Use it to start, turn on, or turn off quiet mode, set a project's standing instructions for quiet threads, list or answer the messages sent, and to decide when and how to call send_user_message."
+description: "Projects: run a coordinator thread that delegates the work to worker threads and hides it, so the user sees only their own messages and what the agent sends with send_user_message (markdown, a decision with options, a status card, or a small HTML block). Use it to start a coordinator thread, turn quiet mode or the coordinator role on or off, set a project's standing instructions, list or answer the messages sent, and to decide when and how to call send_user_message and how to brief workers."
 ---
 
-# Quiet orchestrator
+# Projects: a coordinator thread with hidden work
+
+Like Claude Projects, a coordinator thread is a chat that shows only reports:
+its agent hands the work to worker threads and tells the user the outcome.
+It is two per-thread settings of this plugin (id `quiet-orchestrator`):
+
+- **Quiet mode** hides the agent's work, described below.
+- **The coordinator role** gives a quiet thread's agent the rules for
+  delegating: spawn workers as child threads, brief each one completely,
+  check their reports, tell the user the outcome, archive finished workers.
+  The full rules arrive in the agent's instructions under "Coordinator role".
+  A quiet thread without the role is quiet mode only.
 
 A quiet thread hides everything its agent does: replies, tool calls, and the
 messages other threads send it. The user sees a clean conversation of their
@@ -64,30 +75,57 @@ Example status card:
 }
 ```
 
-## Starting or switching a quiet thread
+## When you are the coordinator
 
-An agent picks up quiet mode, the tool, and the instructions when its session
-starts. A session that is already running keeps what it started with until bb
+Your instructions carry the coordinator role. In short:
+
+- Do no hands-on work yourself; spawn a worker for it with
+  `bb thread spawn --project "$BB_PROJECT_ID" --parent-self --parent-notifications stuck --title "..." --prompt-file <file>`.
+  One worker per coherent piece of work; a small change goes end to end
+  through one worker.
+- A worker knows only its prompt. State the goal, the context and
+  constraints, what done means, how to verify it, what it must not do, and
+  that it reports once with `bb thread tell <your thread id>`. Authorise every
+  phase up front.
+- Ask the user only for real product decisions, one at a time. Verify before
+  saying something is done, and say what was not verified.
+- Before ending a turn, `bb thread list --parent-thread <your thread id>` and
+  `bb thread archive <id>` every idle child whose work is done. Never stop or
+  message threads you did not spawn, except to answer one that messaged you.
+
+## Starting or switching a thread
+
+An agent picks up quiet mode, the role, the tool, and the instructions when
+its session starts or resumes. A session that is already running keeps what it started with until bb
 restarts it, after the thread sits idle or when bb restarts. The user's view
 changes at once either way.
 
 ```sh
-# Start a thread quiet from its first message, reusing this thread's environment and provider
-bb quiet-orchestrator new "Coordinate the 2.4 release" --title "Release orchestrator"
+# Start a coordinator thread (quiet, with the coordinator role) from its first message,
+# reusing this thread's environment and provider
+bb quiet-orchestrator new "Coordinate the 2.4 release" --title "Release coordinator"
+bb quiet-orchestrator new --role none "..."                  # quiet mode only, no role
 bb quiet-orchestrator new --like <threadId> --parent "..."   # another thread's environment; make it the parent
+
+bb quiet-orchestrator role show [threadId] [--json]
+bb quiet-orchestrator role set coordinator|none [threadId]   # applies only while quiet mode is on
 
 bb quiet-orchestrator on [threadId]      # defaults to the thread running the command
 bb quiet-orchestrator off [threadId]
 bb quiet-orchestrator status [threadId] [--json]
 ```
 
-The thread menu also has **Turn on quiet mode** and **Turn off quiet mode**.
+The thread menu also has **Turn on quiet mode** and **Turn off quiet mode**,
+and in a quiet thread **Turn on coordinator role** and **Turn off coordinator
+role**. Threads made quiet before the role existed keep working as before:
+they have no role until it is turned on.
 
 ## Project instructions
 
 Like a project's instructions in Claude Projects, a project can hold standing
-instructions that every quiet thread in it gets after the quiet-mode guidance,
-at most 8000 characters:
+instructions that every quiet thread in it gets after the quiet-mode guidance
+and the coordinator role, so a project can add its own rules, at most 8000
+characters:
 
 ```sh
 bb quiet-orchestrator instructions set "You coordinate work for me. Delegate code changes to worker threads." [--project <id>]
