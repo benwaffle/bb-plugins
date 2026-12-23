@@ -21,6 +21,15 @@ import { EMPTY_PENDING, reconcileFeed, type OutlinePrompt, type PendingState, ty
 /** Set on the thread pane while quiet mode draws the feed (`feed`) or shows bb's timeline (`activity`). */
 export const PANE_ATTRIBUTE = "data-quiet-orchestrator";
 const FEED_ATTRIBUTE = "data-quiet-orchestrator-feed";
+/**
+ * The feed layer's z-index. bb's composer footer is sticky at z-index 20 in
+ * the same stacking context, and its slash, mention and other typeahead menus
+ * open above the composer inside it; the feed layer comes later in the
+ * document, so at an equal z-index it would cover them. Below 20 it stays
+ * under the footer and still over bb's (hidden) timeline. bb's dialogs, menus,
+ * pickers and toasts are portaled to the body at a higher z-index.
+ */
+export const FEED_Z_INDEX = 10;
 
 /**
  * Hides bb's timeline in a pane that shows the feed, keeping its column so the
@@ -30,47 +39,67 @@ const FEED_ATTRIBUTE = "data-quiet-orchestrator-feed";
 export const PANE_CSS = `[${PANE_ATTRIBUTE}="feed"] [data-scroll-attached] > * { display: none !important; }`;
 
 const BUBBLE_ATTRIBUTE = "data-quiet-orchestrator-bubble";
+/** Marks a message whose bubble holds a table; see TABLE_CSS and TableMessage. */
+const TABLE_MESSAGE_ATTRIBUTE = "data-quiet-orchestrator-table";
+/** The widest a table bubble grows, centred on the column; bb's own table breakout uses the same limit. */
+const TABLE_BREAKOUT_MAX = 1100;
+/** Space a table bubble keeps from each side of the pane. */
+const FEED_GUTTER = 16;
+/** The feed column's horizontal padding (`px-4`), so bubbles line up with bb's composer. */
+const COLUMN_PADDING = 16;
 
 /**
  * Tables in a bubble. bb's Markdown lets a table break out of its container,
  * up to 1100px, centred on it; in a bubble that draws the table over the
- * bubble's edges. These rules keep the table inside the bubble: cells wrap
- * down to a minimum width, and a table still too wide scrolls sideways in
- * bb's own `overflow-x: auto` wrapper (`div:has(> table)`). The breakout
- * offsets are custom properties bb sets inline, so they need `!important`.
+ * bubble's edges. These rules keep the table inside the bubble, which grows
+ * itself instead (see TableMessage): cells keep their natural width and wrap
+ * when the bubble is at its widest, and a table still too wide scrolls
+ * sideways in bb's own `overflow-x: auto` wrapper (`div:has(> table)`). The
+ * breakout offsets are custom properties bb sets inline, so they need
+ * `!important`. Prose next to a table keeps the reading width of a text
+ * bubble, so a long sentence does not widen the bubble.
  */
 export const TABLE_CSS = `[${BUBBLE_ATTRIBUTE}] { --md-table-start-offset: 0px; }
 [${BUBBLE_ATTRIBUTE}] div:has(> div > table), [${BUBBLE_ATTRIBUTE}] div:has(> table) { --md-table-breakout-max: 100% !important; width: 100% !important; min-width: 0 !important; margin-inline: 0 !important; }
 [${BUBBLE_ATTRIBUTE}] div:has(> table) { overflow-x: auto; }
 [${BUBBLE_ATTRIBUTE}] table { width: auto; max-width: none; }
-[${BUBBLE_ATTRIBUTE}] th, [${BUBBLE_ATTRIBUTE}] td { min-width: 6rem; white-space: normal; overflow-wrap: break-word; vertical-align: top; }`;
-
-/** The feed column's widest, for reading; bb's table breakout uses the same limit. */
-const FEED_MAX_WIDTH = 1100;
-/** Space kept between the feed column and each side of the pane. */
-const FEED_GUTTER = 8;
-/** A text bubble's widest, so prose keeps a comfortable line length in a wide column. */
-const TEXT_BUBBLE_MAX = "min(85%, 44rem)";
-const USER_BUBBLE_MAX = "min(70%, 40rem)";
+[${BUBBLE_ATTRIBUTE}] th, [${BUBBLE_ATTRIBUTE}] td { min-width: 4rem; white-space: normal; overflow-wrap: break-word; vertical-align: top; }
+[${TABLE_MESSAGE_ATTRIBUTE}] [${BUBBLE_ATTRIBUTE}] :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) { max-width: var(--quiet-orchestrator-prose, 40rem); }`;
 
 const TABLE_DELIMITER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/;
 const CODE_FENCE = /^\s*(```|~~~)/;
 
-/** Whether markdown `text` has a table or a fenced code block, which get the feed's full width. */
-export function hasWideContent(text: string): boolean {
-  return text.split("\n").some((line, index, lines) => CODE_FENCE.test(line) || (TABLE_DELIMITER.test(line) && (lines[index - 1] ?? "").includes("|")));
+/** Whether markdown `text` has a table. */
+export function hasTable(text: string): boolean {
+  return text.split("\n").some((line, index, lines) => TABLE_DELIMITER.test(line) && (lines[index - 1] ?? "").includes("|"));
+}
+
+/** Whether markdown `text` has a fenced code block. */
+export function hasCode(text: string): boolean {
+  return text.split("\n").some((line) => CODE_FENCE.test(line));
+}
+
+/** The feed column, on bb's column, and how wide a table bubble may grow in it. */
+export interface FeedColumn {
+  left: number;
+  width: number;
+  /** A table bubble's widest: centred on the column, inside the pane's gutters, at most TABLE_BREAKOUT_MAX. */
+  breakout: number;
+  /** The reading width of prose in a bubble. */
+  prose: number;
 }
 
 /**
- * The feed column inside a stage `stageWidth` wide: centred on bb's column at
- * `columnLeft`, `columnWidth` wide, and as wide as the stage allows up to
- * FEED_MAX_WIDTH, never narrower than bb's column.
+ * The feed column inside a stage `stageWidth` wide: exactly bb's column at
+ * `columnLeft`, `columnWidth` wide, so bubbles line up with the composer and
+ * with where bb draws its own messages. Only a table bubble may grow past it,
+ * by the same amount on each side, as far as the nearer side of the pane allows.
  */
-export function feedColumn(stageWidth: number, columnLeft: number, columnWidth: number): { left: number; width: number } {
-  const width = Math.max(columnWidth, Math.min(FEED_MAX_WIDTH, stageWidth - 2 * FEED_GUTTER));
-  const centred = columnLeft + (columnWidth - width) / 2;
-  const left = Math.max(0, Math.min(centred, stageWidth - width));
-  return { left: Math.round(left), width: Math.round(width) };
+export function feedColumn(stageWidth: number, columnLeft: number, columnWidth: number): FeedColumn {
+  const inner = Math.max(0, columnWidth - 2 * COLUMN_PADDING);
+  const room = Math.max(0, Math.min(columnLeft + COLUMN_PADDING, stageWidth - columnLeft - columnWidth + COLUMN_PADDING) - FEED_GUTTER);
+  const breakout = Math.max(inner, Math.min(TABLE_BREAKOUT_MAX, inner + 2 * room));
+  return { left: Math.round(columnLeft), width: Math.round(columnWidth), breakout: Math.round(breakout), prose: Math.round(inner * 0.85) };
 }
 
 const PULSE_ATTRIBUTE = "data-quiet-orchestrator-pulse";
@@ -429,17 +458,15 @@ function usePaneParts(anchor: RefObject<HTMLElement | null>, shown: boolean, hid
   return found;
 }
 
-interface LayerBox {
+interface LayerBox extends FeedColumn {
   bottom: number;
-  left: number;
-  width: number;
 }
 
 /**
- * Where the feed layer goes in the stage: over bb's column, widened to the
- * room the stage has (see feedColumn), down to the top of the composer. Null
- * until all three parts are found, so the feed is never drawn over the
- * composer or into a pane it cannot line up with.
+ * Where the feed layer goes in the stage: across it, with the feed column on
+ * bb's column (see feedColumn), down to the top of the composer. Null until
+ * all three parts are found, so the feed is never drawn over the composer or
+ * into a pane it cannot line up with.
  */
 function useLayerBox({ stage, column, footer }: PaneParts): LayerBox | null {
   const [box, setBox] = useState<LayerBox | null>(null);
@@ -454,7 +481,7 @@ function useLayerBox({ stage, column, footer }: PaneParts): LayerBox | null {
         ...feedColumn(stageRect.width, columnRect.left - stageRect.left, columnRect.width),
       };
       setBox((previous) =>
-        previous !== null && previous.bottom === next.bottom && previous.left === next.left && previous.width === next.width ? previous : next,
+        previous !== null && previous.bottom === next.bottom && previous.left === next.left && previous.width === next.width && previous.breakout === next.breakout ? previous : next,
       );
     };
     measure();
@@ -522,10 +549,12 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
         ? createPortal(
             // The portal renders outside this slot's plugin root, so it carries the
             // plugin's scope attribute itself for the plugin's CSS to apply.
+            // FEED_Z_INDEX keeps it under bb's composer footer and the
+            // menus the composer opens above itself.
             <div
               {...{ [FEED_ATTRIBUTE]: "", "data-bb-plugin": pluginId }}
-              className="absolute top-0 right-0 left-0 z-20"
-              style={{ bottom: box.bottom }}
+              className="absolute top-0 right-0 left-0"
+              style={{ bottom: box.bottom, zIndex: FEED_Z_INDEX }}
             >
               <FeedView
                 entries={entries}
@@ -535,7 +564,7 @@ export function QuietBar({ threadId }: ExperimentalThreadHeaderRowProps) {
                 rpc={rpc}
                 working={working}
                 activity={activity}
-                column={{ left: box.left, width: box.width }}
+                column={{ left: box.left, width: box.width, breakout: box.breakout, prose: box.prose }}
               />
             </div>,
             stage,
@@ -603,7 +632,7 @@ export function FeedView({
   rpc: Rpc;
   working: boolean;
   activity: Activity | null;
-  column: { left: number; width: number } | null;
+  column: FeedColumn | null;
 }) {
   const count = entries.length;
   const showsWorking = workingText(working, activity) !== null;
@@ -642,9 +671,18 @@ export function FeedView({
     if (element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_PX) following.current = true;
     else if (performance.now() - lastInput.current < INPUT_WINDOW_MS) following.current = false;
   };
-  // Centred on bb's column; the bottom padding keeps the last message clear
+  // On bb's column, with the room a table bubble may grow into and the prose
+  // reading width as custom properties; the bottom padding keeps the last message clear
   // of the composer's edge and of the fade.
-  const columnStyle: CSSProperties = column === null ? {} : { marginLeft: column.left, width: column.width };
+  const columnStyle: CSSProperties =
+    column === null
+      ? {}
+      : ({
+          marginLeft: column.left,
+          width: column.width,
+          "--quiet-orchestrator-breakout": `${column.breakout}px`,
+          "--quiet-orchestrator-prose": `${column.prose}px`,
+        } as CSSProperties);
   return (
     <div
       ref={scroller}
@@ -694,8 +732,8 @@ function FeedItem({ entry, rpc }: { entry: FeedEntry; rpc: Rpc }) {
 
 function UserBubble({ prompt }: { prompt: UserPrompt }) {
   return (
-    // The same surface as bb's own user message rows.
-    <div className="ml-auto flex w-fit flex-col items-end gap-1" style={{ maxWidth: USER_BUBBLE_MAX }}>
+    // The same width and surface as bb's own user message rows.
+    <div className="ml-auto flex w-fit max-w-[70%] flex-col items-end gap-1">
       <div className="max-w-full rounded-xl border border-border-seam bg-surface-recessed px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground">
         {prompt.text}
         {prompt.attachments > 0 ? <span className="block text-xs text-muted-foreground">{prompt.attachments} attachment(s)</span> : null}
@@ -710,32 +748,64 @@ function UserBubble({ prompt }: { prompt: UserPrompt }) {
  * opaque page background with a border and a small shadow, where the user's is
  * recessed. `--background` is a solid colour in light and dark, so the bubble
  * stays readable over a wallpaper. A status message's tone colours its left edge.
- * An HTML message, or one with a table or code block, spans the feed column;
- * other text keeps a reading width.
+ *
+ * Widths follow bb's own chat column: text keeps a reading width (85% of the
+ * column, like bb's user rows keep 70%); an HTML message or one with a code
+ * block spans the column, as bb's code blocks do. Only a message with a table
+ * sizes to its content: a narrow table keeps a narrow bubble at the column's
+ * left edge, and a wider one grows past the column by the same amount on each
+ * side, like bb's own table breakout, up to the room the pane has.
  */
 export function MessageCard({ message, rpc }: { message: UserMessage; rpc: Rpc }) {
+  const layout = messageLayout(message);
   const edge: CSSProperties = message.kind === "status" ? { borderLeft: `3px solid ${TONE_COLORS[message.tone]}` } : {};
-  const wide = message.kind === "html" || hasWideContent(message.text);
+  const bubble = (
+    <div
+      {...{ [BUBBLE_ATTRIBUTE]: "" }}
+      className={`max-w-full min-w-0 rounded-xl rounded-bl-sm border border-border bg-background px-4 py-2.5 text-sm text-foreground shadow-sm ${layout === "text" ? "w-fit" : "w-full"}`}
+      style={edge}
+    >
+      {message.kind === "markdown" ? <Markdown content={message.text} /> : null}
+      {message.kind === "status" ? <StatusCard message={message} /> : null}
+      {message.kind === "decision" ? <DecisionCard message={message} rpc={rpc} /> : null}
+      {message.kind === "html" ? <HtmlBlock message={message} /> : null}
+    </div>
+  );
+  const time = <span className="text-[11px] text-muted-foreground">{timeLabel(message.createdAt)}</span>;
+  if (layout === "table") {
+    // A flex row centred on the column. The bubble's right auto margin takes
+    // any room left over, so a bubble narrower than the column sits at its
+    // left edge; a wider one leaves no room, and the row centres it, so it
+    // overflows both sides equally. The time stays on the column's left edge,
+    // inside bb's column, where it is readable over a wallpaper.
+    return (
+      <article className="flex min-w-0 flex-col items-start gap-1" data-quiet-orchestrator-message={message.kind} {...{ [TABLE_MESSAGE_ATTRIBUTE]: "" }}>
+        <div className="flex w-full min-w-0 justify-center">
+          <div className="mr-auto flex-none" style={{ width: "max-content", maxWidth: "var(--quiet-orchestrator-breakout, 100%)" }}>
+            {bubble}
+          </div>
+        </div>
+        {time}
+      </article>
+    );
+  }
   return (
     <article
-      className={`mr-auto flex min-w-0 flex-col items-start gap-1 ${wide ? "w-full" : ""}`}
-      style={wide ? undefined : { maxWidth: TEXT_BUBBLE_MAX }}
+      className={`mr-auto flex min-w-0 flex-col items-start gap-1 ${layout === "text" ? "max-w-[85%]" : "w-full"}`}
       data-quiet-orchestrator-message={message.kind}
-      data-wide={wide ? "" : undefined}
+      data-wide={layout === "column" ? "" : undefined}
     >
-      <div
-        {...{ [BUBBLE_ATTRIBUTE]: "" }}
-        className={`max-w-full min-w-0 rounded-xl rounded-bl-sm border border-border bg-background px-4 py-2.5 text-sm text-foreground shadow-sm ${wide ? "w-full" : "w-fit"}`}
-        style={edge}
-      >
-        {message.kind === "markdown" ? <Markdown content={message.text} /> : null}
-        {message.kind === "status" ? <StatusCard message={message} /> : null}
-        {message.kind === "decision" ? <DecisionCard message={message} rpc={rpc} /> : null}
-        {message.kind === "html" ? <HtmlBlock message={message} /> : null}
-      </div>
-      <span className="text-[11px] text-muted-foreground">{timeLabel(message.createdAt)}</span>
+      {bubble}
+      {time}
     </article>
   );
+}
+
+/** How wide a message's bubble is: a reading width, the column, or its table's width. */
+export function messageLayout(message: UserMessage): "text" | "column" | "table" {
+  if (message.kind === "html") return "column";
+  if (hasTable(message.text)) return "table";
+  return hasCode(message.text) ? "column" : "text";
 }
 
 function ToneDot({ tone }: { tone: Tone }) {

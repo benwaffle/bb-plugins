@@ -4,7 +4,7 @@ import { useRpc } from "@get-bb/plugin-sdk/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { useLayoutEffect, useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, feedColumn, hasWideContent, WorkingLine, newestScrollTop, rememberQuiet, resetQuietCache, workingText } from "./app.js";
+import { FEED_Z_INDEX, FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, feedColumn, hasCode, hasTable, messageLayout, WorkingLine, newestScrollTop, rememberQuiet, resetQuietCache, workingText } from "./app.js";
 import type { Feed, UserMessage, rpcContract } from "./contract.js";
 
 afterEach(cleanup);
@@ -269,6 +269,9 @@ describe("QuietBar in a thread pane", () => {
     const { pane } = paneWith({ viewport: true, footer: true });
     await waitFor(() => expect(pane.getAttribute(PANE_ATTRIBUTE)).toBe("feed"));
     expect(pane.querySelector("[data-quiet-orchestrator-feed]")).not.toBeNull();
+    // Under bb's composer footer (z-index 20), so the menus it opens above the composer are not covered.
+    expect(pane.querySelector<HTMLElement>("[data-quiet-orchestrator-feed]")?.style.zIndex).toBe(String(FEED_Z_INDEX));
+    expect(FEED_Z_INDEX).toBeLessThan(20);
   });
 
   it("keeps bb's timeline when bb's composer footer cannot be found", async () => {
@@ -407,39 +410,59 @@ describe("QuietBar before the feed loads", () => {
   });
 });
 
-describe("wide content", () => {
+describe("message widths", () => {
   it("finds tables and fenced code blocks, not stray pipes", () => {
-    expect(hasWideContent("| a | b |\n|---|:--:|\n| 1 | 2 |")).toBe(true);
-    expect(hasWideContent("a | b\n--- | ---\n1 | 2")).toBe(true);
-    expect(hasWideContent("Run:\n```sh\nls\n```")).toBe(true);
-    expect(hasWideContent("Done, `a | b` piped.\n\n---\n")).toBe(false);
-    expect(hasWideContent("Done.")).toBe(false);
+    expect(hasTable("| a | b |\n|---|:--:|\n| 1 | 2 |")).toBe(true);
+    expect(hasTable("a | b\n--- | ---\n1 | 2")).toBe(true);
+    expect(hasTable("Run:\n```sh\nls\n```")).toBe(false);
+    expect(hasCode("Run:\n```sh\nls\n```")).toBe(true);
+    expect(hasTable("Done, `a | b` piped.\n\n---\n")).toBe(false);
+    expect(hasCode("Done.")).toBe(false);
   });
 
-  it("gives a bubble with a table the column's width and keeps prose at a reading width", () => {
-    const table: UserMessage = { id: "qm_t", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "| a | b |\n|---|---|\n| 1 | 2 |" };
-    const prose: UserMessage = { id: "qm_p", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "Done." };
-    const wide = renderSlot({ component: Card }, { message: table }, { rpc: {} as never });
-    const wideArticle = wide.container.querySelector<HTMLElement>("[data-quiet-orchestrator-message]");
-    expect(wideArticle?.className).toContain("w-full");
-    expect(wideArticle?.style.maxWidth).toBe("");
-    wide.unmount();
-    const narrow = renderSlot({ component: Card }, { message: prose }, { rpc: {} as never });
-    const narrowArticle = narrow.container.querySelector<HTMLElement>("[data-quiet-orchestrator-message]");
-    expect(narrowArticle?.hasAttribute("data-wide")).toBe(false);
-    expect(narrowArticle?.style.maxWidth).toBe("min(85%, 44rem)");
-    narrow.unmount();
+  const message = (text: string, kind: "markdown" | "html" = "markdown"): UserMessage =>
+    kind === "html"
+      ? { id: "qm_h", threadId: "thr_1", createdAt: 0, kind, text, title: null, html: "<p>x</p>" }
+      : { id: "qm_m", threadId: "thr_1", createdAt: 0, kind, text };
+
+  it("keeps prose at a reading width, spans the column for code and html, and sizes a table bubble to its table", () => {
+    expect(messageLayout(message("Done."))).toBe("text");
+    expect(messageLayout(message("```ts\nx\n```"))).toBe("column");
+    expect(messageLayout(message("Chart", "html"))).toBe("column");
+    expect(messageLayout(message("| a | b |\n|---|---|\n| 1 | 2 |\n\n```\nx\n```"))).toBe("table");
+
+    const prose = renderSlot({ component: Card }, { message: message("Done.") }, { rpc: {} as never });
+    const proseArticle = prose.container.querySelector<HTMLElement>("[data-quiet-orchestrator-message]");
+    expect(proseArticle?.className).toContain("max-w-[85%]");
+    prose.unmount();
+
+    const table = renderSlot({ component: Card }, { message: message("| a | b |\n|---|---|\n| 1 | 2 |") }, { rpc: {} as never });
+    const tableArticle = table.container.querySelector<HTMLElement>("[data-quiet-orchestrator-message]");
+    expect(tableArticle?.hasAttribute("data-quiet-orchestrator-table")).toBe(true);
+    const row = tableArticle?.firstElementChild as HTMLElement;
+    expect(row.className).toContain("justify-center");
+    const sized = row.firstElementChild as HTMLElement;
+    expect(sized.style.width).toBe("max-content");
+    expect(sized.style.maxWidth).toBe("var(--quiet-orchestrator-breakout, 100%)");
+    expect(sized.className).toContain("mr-auto");
+    table.unmount();
   });
 });
 
 describe("feedColumn", () => {
-  it("widens bb's column to the stage, centred on it, up to the reading maximum", () => {
-    expect(feedColumn(1000, 116, 768)).toEqual({ left: 8, width: 984 });
-    expect(feedColumn(2000, 616, 768)).toEqual({ left: 450, width: 1100 });
+  it("stays on bb's column", () => {
+    expect(feedColumn(1000, 116, 768)).toMatchObject({ left: 116, width: 768 });
+    expect(feedColumn(2000, 616, 768)).toMatchObject({ left: 616, width: 768 });
   });
 
-  it("never narrows bb's column or leaves the stage", () => {
-    expect(feedColumn(600, 0, 600)).toEqual({ left: 0, width: 600 });
-    expect(feedColumn(1200, 0, 768)).toEqual({ left: 0, width: 1100 });
+  it("lets a table bubble grow by the same amount on each side, inside the pane's gutters, up to 1100px", () => {
+    expect(feedColumn(1000, 116, 768)).toEqual({ left: 116, width: 768, breakout: 968, prose: 626 });
+    expect(feedColumn(2000, 616, 768).breakout).toBe(1100);
+    // The nearer pane edge limits both sides.
+    expect(feedColumn(1200, 100, 768).breakout).toBe(936);
+  });
+
+  it("never narrows a table bubble below the column", () => {
+    expect(feedColumn(600, 0, 600)).toEqual({ left: 0, width: 600, breakout: 568, prose: 483 });
   });
 });
