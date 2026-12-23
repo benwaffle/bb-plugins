@@ -68,4 +68,17 @@ describe("store", () => {
     await store.setProjectInstructions("proj_b", "   ");
     expect(await store.projectInstructions()).toEqual(new Map([["proj_a", "Delegate."]]));
   });
+
+  it("keeps a thread's prompt index, ignores one that does not parse, and deletes it with the thread", async () => {
+    const kv = memoryKv();
+    const store = createStore(kv);
+    expect(await store.promptIndex("thr_1")).toBeNull();
+    const index = { "m1@3": { id: "m1", createdAt: 1, text: "go", attachments: 0 }, "m2@9": null };
+    await store.setPromptIndex("thr_1", index);
+    expect(await store.promptIndex("thr_1")).toEqual(index);
+    kv.rows.set("prompts/thr_2", { "m1@3": { id: 5 } });
+    expect(await store.promptIndex("thr_2")).toBeNull();
+    await store.deleteThread("thr_1");
+    expect(await store.promptIndex("thr_1")).toBeNull();
+  });
 });

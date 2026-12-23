@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UserMessage } from "./contract.js";
-import { MAX_ENTRIES, MAX_PROMPTS, createPromptReader, mergeFeed, promptOf, type ConversationMessage, type OutlineItem } from "./feed.js";
+import { MAX_ENTRIES, MAX_PROMPTS, READS_PER_FEED, createPromptReader, mergeFeed, promptOf, type ConversationMessage, type OutlineItem, type PromptIndex } from "./feed.js";
 
 function message(overrides: Partial<ConversationMessage> & { id: string }): ConversationMessage {
   return { role: "user", createdAt: 1, text: overrides.id, initiator: "user", senderThreadId: null, attachments: 0, ...overrides };
@@ -40,6 +40,11 @@ describe("mergeFeed", () => {
   });
 });
 
+function memoryIndex() {
+  const saved = new Map<string, PromptIndex>();
+  return { saved, load: async (threadId: string) => structuredClone(saved.get(threadId) ?? null), save: async (threadId: string, index: PromptIndex) => void saved.set(threadId, structuredClone(index)) };
+}
+
 describe("createPromptReader", () => {
   function source(outline: OutlineItem[], messages: Record<number, ConversationMessage>) {
     const reads: number[] = [];
@@ -64,7 +69,7 @@ describe("createPromptReader", () => {
       ],
       { 1: message({ id: "m1" }), 4: message({ id: "m2", initiator: "agent", senderThreadId: "thr_worker" }) },
     );
-    const reader = createPromptReader(fake.source);
+    const reader = createPromptReader(fake.source, memoryIndex());
     expect((await reader.prompts("thr_1")).prompts.map((prompt) => prompt.id)).toEqual(["m1"]);
     fake.outline.push({ id: "m3", messageSeq: 9 });
     const messages = { 9: message({ id: "m3" }) };
@@ -73,12 +78,12 @@ describe("createPromptReader", () => {
       return messages[seq as 9] ?? null;
     };
     expect((await reader.prompts("thr_1")).prompts.map((prompt) => prompt.id)).toEqual(["m1", "m3"]);
-    expect(fake.reads).toEqual([1, 4, 9]);
+    expect(fake.reads).toEqual([4, 1, 9]);
   });
 
   it("reads an edited message again under its new sequence", async () => {
     const fake = source([{ id: "m1", messageSeq: 1 }], { 1: message({ id: "m1", text: "old" }), 7: message({ id: "m1", text: "new" }) });
-    const reader = createPromptReader(fake.source);
+    const reader = createPromptReader(fake.source, memoryIndex());
     await reader.prompts("thr_1");
     fake.outline[0] = { id: "m1", messageSeq: 7 };
     expect((await reader.prompts("thr_1")).prompts[0]?.text).toBe("new");
@@ -87,10 +92,56 @@ describe("createPromptReader", () => {
   it("reads only the most recent prompts and says older ones were left out", async () => {
     const outline = Array.from({ length: MAX_PROMPTS + 3 }, (_, index) => ({ id: `m${index}`, messageSeq: index }));
     const fake = source(outline, Object.fromEntries(outline.map((item) => [item.messageSeq, message({ id: item.id })])));
-    const { prompts, truncated } = await createPromptReader(fake.source).prompts("thr_1");
+    const reader = createPromptReader(fake.source, memoryIndex());
+    await reader.prompts("thr_1");
+    await reader.filling("thr_1");
+    const { prompts, truncated } = await reader.prompts("thr_1");
     expect(prompts).toHaveLength(MAX_PROMPTS);
     expect(prompts[0]?.id).toBe("m3");
     expect(truncated).toBe(true);
     expect(fake.reads).not.toContain(0);
+  });
+
+  it("answers after a bounded number of reads however long the thread is, and reads the rest in the background", async () => {
+    const outline = Array.from({ length: 5_000 }, (_, index) => ({ id: `m${index}`, messageSeq: index }));
+    const fake = source(outline, Object.fromEntries(outline.map((item) => [item.messageSeq, message({ id: item.id, createdAt: item.messageSeq })])));
+    const filled: string[] = [];
+    const reader = createPromptReader(fake.source, memoryIndex(), { filled: (threadId) => filled.push(threadId) });
+    const first = await reader.prompts("thr_1");
+    expect(fake.reads.length).toBeLessThanOrEqual(READS_PER_FEED);
+    expect(fake.reads[0]).toBe(4_999);
+    expect(first.prompts.map((prompt) => prompt.id)).toEqual(Array.from({ length: READS_PER_FEED }, (_, index) => `m${5_000 - READS_PER_FEED + index}`));
+    // Unread rows are held back as not the user's until the fill reads them.
+    expect(first.otherIds).toHaveLength(MAX_PROMPTS - READS_PER_FEED);
+    await reader.filling("thr_1");
+    expect(filled).toEqual(["thr_1"]);
+    expect(fake.reads).toHaveLength(MAX_PROMPTS);
+    const second = await reader.prompts("thr_1");
+    expect(second.prompts).toHaveLength(MAX_PROMPTS);
+    expect(second.otherIds).toEqual([]);
+    expect(fake.reads).toHaveLength(MAX_PROMPTS);
+  });
+
+  it("keeps what it read across restarts in the index store", async () => {
+    const outline = Array.from({ length: 20 }, (_, index) => ({ id: `m${index}`, messageSeq: index }));
+    const fake = source(outline, Object.fromEntries(outline.map((item) => [item.messageSeq, message({ id: item.id })])));
+    const index = memoryIndex();
+    const first = createPromptReader(fake.source, index);
+    await first.prompts("thr_1");
+    await first.filling("thr_1");
+    const reads = fake.reads.length;
+    const restarted = createPromptReader(fake.source, index);
+    expect((await restarted.prompts("thr_1")).prompts).toHaveLength(20);
+    expect(fake.reads).toHaveLength(reads);
+  });
+
+  it("drops entries for messages that left the recent window from the index", async () => {
+    const fake = source([{ id: "m1", messageSeq: 1 }], { 1: message({ id: "m1", text: "old" }), 7: message({ id: "m1", text: "new" }) });
+    const index = memoryIndex();
+    const reader = createPromptReader(fake.source, index);
+    await reader.prompts("thr_1");
+    fake.outline[0] = { id: "m1", messageSeq: 7 };
+    await reader.prompts("thr_1");
+    expect(Object.keys(index.saved.get("thr_1") ?? {})).toEqual(["m1@7"]);
   });
 });

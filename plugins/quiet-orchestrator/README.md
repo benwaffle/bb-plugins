@@ -65,6 +65,13 @@ messages, and lists every command.
   messages you sent; messages from other threads, the system, or agents are
   left out. **Show activity** removes the mark, so bb's timeline is
   untouched.
+- The server reads each of your user-role messages once and keeps what it
+  learned (yours or not) in its key-value store, so a feed costs one outline
+  read however long the thread is. A feed reads at most 8 unknown messages,
+  newest first, before it answers; the rest are read in the background and
+  the app is told to refresh when they are in. The app keeps the last feed of
+  recent quiet threads in local storage and draws it at once on open, even
+  right after bb starts, while it fetches a fresh one.
 - A message you send shows in the feed as soon as bb draws it, busy agent or
   not. The app reads bb's live conversation outline, which has bb's
   optimistic row from the moment you press send, and draws it before the

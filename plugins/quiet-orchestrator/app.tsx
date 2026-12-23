@@ -134,8 +134,59 @@ export function rememberQuiet(threadId: string, quiet: boolean): void {
 
 const feedCache = new Map<string, Feed>();
 
+const STORED_FEEDS_KEY = "quiet-orchestrator:feeds";
+const storedFeedKey = (threadId: string) => `quiet-orchestrator:feed:${threadId}`;
+/** Quiet threads whose last feed is kept in local storage, so one opened right after bb starts draws at once. */
+const STORED_FEEDS = 8;
+
+function isFeed(value: unknown): value is Feed {
+  if (typeof value !== "object" || value === null) return false;
+  const feed = value as Partial<Feed>;
+  return typeof feed.threadId === "string" && feed.quiet === true && Array.isArray(feed.entries) && Array.isArray(feed.otherUserIds) && typeof feed.truncated === "boolean";
+}
+
+function storedFeedIds(): string[] {
+  try {
+    const stored: unknown = JSON.parse(globalThis.localStorage?.getItem(STORED_FEEDS_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The feed kept in this app's memory, or else the one stored from an earlier app start. */
+function cachedFeed(threadId: string): Feed | null {
+  const kept = feedCache.get(threadId);
+  if (kept !== undefined) return kept;
+  try {
+    const stored: unknown = JSON.parse(globalThis.localStorage?.getItem(storedFeedKey(threadId)) ?? "null");
+    return isFeed(stored) && stored.threadId === threadId ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeFeed(feed: Feed): void {
+  try {
+    const storage = globalThis.localStorage;
+    if (storage === undefined) return;
+    const ids = storedFeedIds().filter((id) => id !== feed.threadId);
+    if (feed.quiet) {
+      storage.setItem(storedFeedKey(feed.threadId), JSON.stringify(feed));
+      ids.push(feed.threadId);
+    } else {
+      storage.removeItem(storedFeedKey(feed.threadId));
+    }
+    for (const oldest of ids.splice(0, Math.max(0, ids.length - STORED_FEEDS))) storage.removeItem(storedFeedKey(oldest));
+    storage.setItem(STORED_FEEDS_KEY, JSON.stringify(ids));
+  } catch {
+    // Private mode or a full store: the feed is still kept in memory.
+  }
+}
+
 function rememberFeed(feed: Feed): void {
   rememberQuiet(feed.threadId, feed.quiet);
+  storeFeed(feed);
   feedCache.delete(feed.threadId);
   feedCache.set(feed.threadId, feed);
   for (const oldest of feedCache.keys()) {
@@ -144,7 +195,7 @@ function rememberFeed(feed: Feed): void {
   }
 }
 
-/** Forgets every cached quiet id and feed; for tests. */
+/** Forgets every cached quiet id and feed in memory; for tests. */
 export function resetQuietCache(): void {
   quietIds = null;
   feedCache.clear();
@@ -163,7 +214,7 @@ interface FeedState {
 }
 
 function initialFeed(threadId: string): FeedState {
-  return { threadId, feed: feedCache.get(threadId) ?? null, failed: false };
+  return { threadId, feed: cachedFeed(threadId), failed: false };
 }
 
 /**

@@ -74,18 +74,25 @@ export default function plugin(bb: BbPluginApi): void {
     })
     .catch((error: unknown) => bb.log.warn(`could not read project instructions: ${String(error)}`));
 
-  const reader = createPromptReader({
-    async userOutline(threadId) {
-      const outline = await bb.sdk.threads.conversationOutline({ threadId, role: "user" });
-      return outline.items.map((item) => ({ id: item.id, messageSeq: item.messageSeq }));
-    },
-    async message(threadId, seq) {
-      const read = await bb.sdk.threads.message({ threadId, seq });
-      return conversationMessage(read.message);
-    },
-  });
-
   const changed = (threadId: string) => bb.realtime.publish(REALTIME_CHANNEL, { threadId });
+
+  const reader = createPromptReader(
+    {
+      async userOutline(threadId) {
+        const outline = await bb.sdk.threads.conversationOutline({ threadId, role: "user" });
+        return outline.items.map((item) => ({ id: item.id, messageSeq: item.messageSeq }));
+      },
+      async message(threadId, seq) {
+        const read = await bb.sdk.threads.message({ threadId, seq });
+        return conversationMessage(read.message);
+      },
+    },
+    { load: (threadId) => store.promptIndex(threadId), save: (threadId, index) => store.setPromptIndex(threadId, index) },
+    {
+      filled: changed,
+      failed: (threadId, error) => bb.log.warn(`could not read the earlier messages of ${threadId}: ${String(error)}`),
+    },
+  );
 
   /** The last activity line published per quiet thread. */
   const activities = new Map<string, Activity | null>();
