@@ -377,6 +377,25 @@ describe("QuietBar before the feed loads", () => {
     expect(await view.findByText("Kept from last time")).toBeTruthy();
   });
 
+  it("shows a thread's last feed at once after the app restarts, then refreshes it", async () => {
+    start();
+    const first = renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: () => ({ ...feed(true), entries: [{ type: "message", message: MESSAGE }] }) } as never });
+    await first.findByText("Kept from last time");
+    first.unmount();
+    resetQuietCache();
+    const fresh: UserMessage = { ...MESSAGE, id: "qm_10", createdAt: 1, text: "Newer" };
+    let answer: (value: Feed) => void = () => {};
+    const again = renderSlot(
+      { component: Pane },
+      { threadId: "thr_1" },
+      { rpc: { feed: () => new Promise<Feed>((resolve) => (answer = resolve)) } as never },
+    );
+    expect(again.getByText("Kept from last time")).toBeTruthy();
+    expect(again.container.querySelector("[data-quiet-orchestrator-load]")).toBeNull();
+    answer({ ...feed(true), entries: [{ type: "message", message: MESSAGE }, { type: "message", message: fresh }] });
+    expect(await again.findByText("Newer")).toBeTruthy();
+  });
+
   it("shows a thread's last feed at once when switching back to it", async () => {
     start();
     const first = renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: () => ({ ...feed(true), entries: [{ type: "message", message: MESSAGE }] }) } as never });

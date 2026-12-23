@@ -1,5 +1,7 @@
 import type { PluginKvStorage } from "@get-bb/plugin-sdk";
-import { userMessageSchema, type UserMessage } from "./contract.js";
+import { z } from "zod";
+import { userMessageSchema, userPromptSchema, type UserMessage } from "./contract.js";
+import type { PromptIndex } from "./feed.js";
 
 /** Messages kept per thread; the oldest are deleted past this. */
 export const MAX_MESSAGES_PER_THREAD = 300;
@@ -8,9 +10,12 @@ const KEYS = {
   messagePrefix: (threadId: string) => `msg/${threadId}/`,
   message: (threadId: string, createdAt: number, id: string) =>
     `msg/${threadId}/${String(createdAt).padStart(15, "0")}-${id}`,
+  prompts: (threadId: string) => `prompts/${threadId}`,
   projectPrefix: "project/",
   project: (projectId: string) => `project/${projectId}`,
 } as const;
+
+const promptIndexSchema = z.record(z.string(), userPromptSchema.nullable());
 
 export interface Store {
   /** The thread's messages, oldest first. */
@@ -18,6 +23,9 @@ export interface Store {
   add(message: UserMessage): Promise<void>;
   /** Replaces a stored message with the same id; returns false when there is none. */
   update(message: UserMessage): Promise<boolean>;
+  /** What the feed has read of the thread's user-role messages, or null when nothing is stored or it does not parse. */
+  promptIndex(threadId: string): Promise<PromptIndex | null>;
+  setPromptIndex(threadId: string, index: PromptIndex): Promise<void>;
   deleteThread(threadId: string): Promise<void>;
   projectInstructions(): Promise<Map<string, string>>;
   setProjectInstructions(projectId: string, text: string | null): Promise<void>;
@@ -52,9 +60,16 @@ export function createStore(kv: PluginKvStorage): Store {
       await kv.set(key, message);
       return true;
     },
+    async promptIndex(threadId) {
+      const parsed = promptIndexSchema.safeParse(await kv.get(KEYS.prompts(threadId)));
+      return parsed.success ? parsed.data : null;
+    },
+    async setPromptIndex(threadId, index) {
+      await kv.set(KEYS.prompts(threadId), index);
+    },
     async deleteThread(threadId) {
       const keys = await kv.list(KEYS.messagePrefix(threadId));
-      await Promise.all(keys.map((key) => kv.delete(key)));
+      await Promise.all([...keys, KEYS.prompts(threadId)].map((key) => kv.delete(key)));
     },
     async projectInstructions() {
       const keys = await kv.list(KEYS.projectPrefix);

@@ -2,6 +2,7 @@ import { createFakePluginHost, makePluginAgentConfigurationContext, makeThreadRe
 import { describe, expect, it, vi } from "vitest";
 import { TOOL_NAME } from "./channel.js";
 import type { Activity, Feed, UserMessage } from "./contract.js";
+import { MAX_PROMPTS, READS_PER_FEED } from "./feed.js";
 import plugin, { ACTIVITY_TIMEOUT_MS } from "./server.js";
 
 const THREAD = "thr_orch";
@@ -33,6 +34,8 @@ function setup(options: { quiet?: boolean } = {}) {
     hangGet: false,
     /** Threads bb no longer has: every read of one fails with bb's 404. */
     missing: new Set<string>(),
+    /** Every bb SDK call, by method name. */
+    calls: [] as string[],
   };
   const gone = (threadId: string) => {
     if (live.missing.has(threadId)) throw new Error("HTTP 404 Thread not found");
@@ -51,6 +54,7 @@ function setup(options: { quiet?: boolean } = {}) {
     sdk: {
       threads: {
         getPluginMetadata: async ({ threadId }: { threadId: string }) => {
+          live.calls.push("getPluginMetadata");
           gone(threadId);
           return (metadata.get(threadId) ?? {}) as never;
         },
@@ -62,9 +66,12 @@ function setup(options: { quiet?: boolean } = {}) {
         },
         experimental_listPluginMetadata: async ({ threadIds }: { threadIds: readonly string[] }) =>
           ({ threads: threadIds.map((threadId) => ({ threadId, metadata: metadata.get(threadId) ?? {} })) }) as never,
-        conversationOutline: async () =>
-          ({ items: prompts.map((prompt) => ({ id: prompt.id, messageSeq: prompt.seq, role: "user", preview: prompt.text, attachmentSummary: null })), maxSeq: 10 }) as never,
+        conversationOutline: async () => {
+          live.calls.push("conversationOutline");
+          return { items: prompts.map((prompt) => ({ id: prompt.id, messageSeq: prompt.seq, role: "user", preview: prompt.text, attachmentSummary: null })), maxSeq: 10 } as never;
+        },
         message: async ({ seq }: { seq: number }) => {
+          live.calls.push("message");
           messageReads.push(seq);
           const prompt = prompts.find((entry) => entry.seq === seq);
           if (prompt === undefined) throw new Error(`no message ${seq}`);
@@ -79,15 +86,19 @@ function setup(options: { quiet?: boolean } = {}) {
           return {} as never;
         },
         get: async ({ threadId }: { threadId: string }) => {
+          live.calls.push("get");
           gone(threadId);
           if (live.hangGet) await new Promise(() => {});
           return makeThreadResponse({ id: threadId, projectId: PROJECT, providerId: "claude-code", environmentId: "env_1", status: live.status }) as never;
         },
-        list: async ({ parentThreadId }: { parentThreadId?: string }) =>
-          (parentThreadId === THREAD ? live.children.map((child) => makeThreadResponse({ ...child, archivedAt: child.archivedAt ?? null, projectId: PROJECT, parentThreadId: THREAD })) : []) as never,
+        list: async ({ parentThreadId }: { parentThreadId?: string }) => {
+          live.calls.push("list");
+          return (parentThreadId === THREAD ? live.children.map((child) => makeThreadResponse({ ...child, archivedAt: child.archivedAt ?? null, projectId: PROJECT, parentThreadId: THREAD })) : []) as never;
+        },
         events: {
           list: async ({ types, order }: { types?: readonly string[]; order?: "asc" | "desc" }) => {
             live.eventReads++;
+            live.calls.push("events.list");
             const rows = live.events
               .filter((event) => types === undefined || types.includes(event.type))
               .map((event) => ({ id: `ev_${event.seq}`, seq: event.seq, createdAt: event.seq, threadId: THREAD, type: event.type, scope: { kind: "turn", turnId: event.turnId }, data: { providerThreadId: "p", item: event.item } }));
@@ -207,11 +218,28 @@ describe(TOOL_NAME, () => {
     expect((await t.feed()).otherUserIds).toEqual(["msg_2"]);
   });
 
+  it("answers with a bounded number of bb calls however long the thread is, then signals once the rest is read", async () => {
+    const t = setup();
+    for (let index = 0; index < 5_000; index++) {
+      t.prompts.push({ id: `msg_w${index}`, seq: 100 + index, createdAt: 10_000 + index, text: `report ${index}`, initiator: "agent", senderThreadId: "thr_worker" });
+    }
+    const feed = await t.feed();
+    expect(t.live.calls.length).toBeLessThanOrEqual(2 + READS_PER_FEED);
+    expect(t.live.calls.filter((call) => call === "message")).toHaveLength(READS_PER_FEED);
+    expect(feed.otherUserIds).toHaveLength(MAX_PROMPTS);
+    const signals = t.harness.realtimeSignals.length;
+    await vi.waitFor(() => expect(t.harness.realtimeSignals.slice(signals)).toContainEqual({ channel: "changed", payload: { threadId: THREAD } }));
+    expect(t.messageReads).toHaveLength(MAX_PROMPTS);
+    t.live.calls.length = 0;
+    await t.feed();
+    expect(t.live.calls).toEqual(["getPluginMetadata", "conversationOutline"]);
+  });
+
   it("reads each prompt once across feed refreshes", async () => {
     const t = setup();
     await t.feed();
     await t.feed();
-    expect(t.messageReads).toEqual([3, 9]);
+    expect(t.messageReads).toEqual([9, 3]);
   });
 
   it("returns the validation error so the agent can retry", async () => {

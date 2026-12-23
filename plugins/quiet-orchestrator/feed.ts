@@ -4,7 +4,14 @@ import type { FeedEntry, UserMessage, UserPrompt } from "./contract.js";
 export const MAX_PROMPTS = 100;
 /** Entries a feed returns, newest kept. */
 export const MAX_ENTRIES = 300;
+/**
+ * Unknown user-role messages one feed call reads before it answers; the rest
+ * are read in the background. Bounds the bb calls a feed makes.
+ */
+export const READS_PER_FEED = 8;
 const READ_CONCURRENCY = 4;
+
+const keyOf = (item: OutlineItem) => `${item.id}@${item.messageSeq}`;
 
 export interface OutlineItem {
   id: string;
@@ -46,37 +53,110 @@ export function mergeFeed(prompts: readonly UserPrompt[], messages: readonly Use
 }
 
 /**
- * Reads the user's prompts for feeds. Each message is read once and kept, keyed
- * by id and sequence, because sent messages do not change; an edited message
- * gets a new sequence and is read again.
+ * What the reader knows per thread: each read user-role message under
+ * `id@seq`, as the prompt it is, or null for one the user did not type.
  */
-export function createPromptReader(source: FeedSource) {
-  const cache = new Map<string, Map<string, UserPrompt | null>>();
+export type PromptIndex = Record<string, UserPrompt | null>;
 
-  async function prompts(threadId: string): Promise<{ prompts: UserPrompt[]; otherIds: string[]; truncated: boolean }> {
-    const outline = await source.userOutline(threadId);
-    const recent = outline.slice(-MAX_PROMPTS);
-    const known = cache.get(threadId) ?? new Map<string, UserPrompt | null>();
-    const keyOf = (item: OutlineItem) => `${item.id}@${item.messageSeq}`;
-    const missing = recent.filter((item) => !known.has(keyOf(item)));
-    for (let start = 0; start < missing.length; start += READ_CONCURRENCY) {
-      const batch = missing.slice(start, start + READ_CONCURRENCY);
-      const read = await Promise.all(batch.map((item) => source.message(threadId, item.messageSeq)));
+export interface PromptIndexStore {
+  load(threadId: string): Promise<PromptIndex | null>;
+  save(threadId: string, index: PromptIndex): Promise<void>;
+}
+
+export interface PromptReaderOptions {
+  /** Called once a background fill has read every message a feed left unread. */
+  filled?: (threadId: string) => void;
+  /** A background read that failed; the fill stops and the next feed starts another. */
+  failed?: (threadId: string, error: unknown) => void;
+}
+
+/**
+ * Reads the user's prompts for feeds. Each user-role message is read once and
+ * kept in a persistent index, keyed by id and sequence, because sent messages
+ * do not change; an edited message gets a new sequence and is read again.
+ *
+ * A feed reads at most `READS_PER_FEED` unknown messages, newest first, so it
+ * answers quickly however long the thread is. The rest are read in the
+ * background, and `filled` says when the feed has them all. Until then they
+ * are listed with the other user-role ids, so the app does not draw a worker's
+ * message as the user's.
+ */
+export function createPromptReader(source: FeedSource, store: PromptIndexStore, options: PromptReaderOptions = {}) {
+  const cache = new Map<string, Map<string, UserPrompt | null>>();
+  const filling = new Map<string, Promise<void>>();
+
+  async function known(threadId: string): Promise<Map<string, UserPrompt | null>> {
+    const cached = cache.get(threadId);
+    if (cached !== undefined) return cached;
+    const loaded = new Map(Object.entries((await store.load(threadId)) ?? {}));
+    // Another call may have filled the cache while the index loaded.
+    const raced = cache.get(threadId);
+    if (raced !== undefined) return raced;
+    cache.set(threadId, loaded);
+    return loaded;
+  }
+
+  async function read(threadId: string, entries: Map<string, UserPrompt | null>, items: readonly OutlineItem[]): Promise<void> {
+    for (let start = 0; start < items.length; start += READ_CONCURRENCY) {
+      const batch = items.slice(start, start + READ_CONCURRENCY);
+      const messages = await Promise.all(batch.map((item) => source.message(threadId, item.messageSeq)));
       batch.forEach((item, index) => {
-        const message = read[index];
-        known.set(keyOf(item), message == null ? null : promptOf(message));
+        const message = messages[index];
+        entries.set(keyOf(item), message == null ? null : promptOf(message));
       });
     }
+  }
+
+  const save = (threadId: string, entries: Map<string, UserPrompt | null>) => store.save(threadId, Object.fromEntries(entries));
+
+  function fill(threadId: string, entries: Map<string, UserPrompt | null>, items: readonly OutlineItem[]): void {
+    if (filling.has(threadId)) return;
+    const run = (async () => {
+      // Start after the feed that asked for it has answered, so its reads do not slow that answer.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      try {
+        await read(threadId, entries, items);
+        await save(threadId, entries);
+        options.filled?.(threadId);
+      } catch (error) {
+        options.failed?.(threadId, error);
+      } finally {
+        filling.delete(threadId);
+      }
+    })();
+    filling.set(threadId, run);
+  }
+
+  async function prompts(threadId: string): Promise<{ prompts: UserPrompt[]; otherIds: string[]; truncated: boolean }> {
+    const [outline, entries] = await Promise.all([source.userOutline(threadId), known(threadId)]);
+    const recent = outline.slice(-MAX_PROMPTS);
     const wanted = new Set(recent.map(keyOf));
-    for (const key of known.keys()) if (!wanted.has(key)) known.delete(key);
-    cache.set(threadId, known);
-    const result = recent.map((item) => known.get(keyOf(item)) ?? null).filter((prompt) => prompt !== null);
-    const otherIds = recent.filter((item) => known.get(keyOf(item)) === null).map((item) => item.id);
+    let pruned = false;
+    for (const key of entries.keys()) {
+      if (wanted.has(key)) continue;
+      entries.delete(key);
+      pruned = true;
+    }
+    const missing = recent.filter((item) => !entries.has(keyOf(item))).reverse();
+    const now = missing.slice(0, READS_PER_FEED);
+    const later = missing.slice(READS_PER_FEED);
+    if (now.length > 0) await read(threadId, entries, now);
+    if (now.length > 0 || pruned) await save(threadId, entries);
+    if (later.length > 0) fill(threadId, entries, later);
+    const result: UserPrompt[] = [];
+    const otherIds: string[] = [];
+    for (const item of recent) {
+      const prompt = entries.get(keyOf(item));
+      if (prompt) result.push(prompt);
+      else otherIds.push(item.id);
+    }
     return { prompts: result, otherIds, truncated: outline.length > recent.length };
   }
 
   return {
     prompts,
+    /** The background fill running for a thread, if any; for tests. */
+    filling: (threadId: string) => filling.get(threadId) ?? null,
     forget(threadId: string) {
       cache.delete(threadId);
     },
