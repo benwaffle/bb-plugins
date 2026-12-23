@@ -1,7 +1,12 @@
 import { TOOL_NAME } from "./channel.js";
+import { COORDINATOR_ROLE, type Role } from "./role.js";
 
-/** Guidance every quiet thread's agent gets, with the project's standing instructions after it. */
-export function quietInstructions(projectInstructions: string | null): string {
+/**
+ * Guidance every quiet thread's agent gets: the quiet-mode rules, then the
+ * coordinator role when the thread has it, then the project's standing
+ * instructions, so a project can add its own rules last.
+ */
+export function quietInstructions(projectInstructions: string | null, role: Role = "none"): string {
   const lines = [
     "## Quiet thread",
     "",
@@ -15,6 +20,7 @@ export function quietInstructions(projectInstructions: string | null): string {
     "- `status`: a `title`, a `tone` (info, progress, success, warning, error), a one-line `text` summary, and optional `items` (label, tone, note), for example one row per worker.",
     "- `html`: a small self-contained page in `html` for a chart, table, or diagram that Markdown cannot show, with a one-line `text` caption. Give it a solid background and text colour for light and dark (`prefers-color-scheme`); it cannot load network resources.",
   ];
+  if (role === "coordinator") lines.push("", COORDINATOR_ROLE);
   if (projectInstructions !== null && projectInstructions.trim().length > 0) {
     lines.push(
       "",

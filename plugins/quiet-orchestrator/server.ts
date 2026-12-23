@@ -6,6 +6,7 @@ import { rpcContract, toolParameters, type Activity, type Feed, type UserMessage
 import { createPromptReader, mergeFeed, type ConversationMessage } from "./feed.js";
 import { quietInstructions } from "./instructions.js";
 import { deliveredText, parseToolInput } from "./messages.js";
+import { ROLE_KEY, ROLES, isRole, type Role } from "./role.js";
 import { createStore } from "./store.js";
 
 const CLI_NAME = "quiet-orchestrator";
@@ -198,6 +199,21 @@ export default function plugin(bb: BbPluginApi): void {
     changed(threadId);
   }
 
+  async function roleOf(threadId: string): Promise<Role> {
+    const metadata = await bb.sdk.threads.getPluginMetadata({ threadId, pluginId: bb.pluginId });
+    return metadata[ROLE_KEY] === "coordinator" ? "coordinator" : "none";
+  }
+
+  /** The role lives beside quiet mode, so turning quiet mode off and on keeps it. `none` removes the key. */
+  async function setRole(threadId: string, role: Role): Promise<void> {
+    await bb.sdk.threads.updatePluginMetadata(
+      role === "coordinator"
+        ? { threadId, pluginId: bb.pluginId, set: { [ROLE_KEY]: "coordinator" } }
+        : { threadId, pluginId: bb.pluginId, remove: [ROLE_KEY] },
+    );
+    changed(threadId);
+  }
+
   async function feed(threadId: string): Promise<Feed> {
     const quiet = await isQuiet(threadId);
     if (!quiet) return { threadId, quiet, entries: [], truncated: false, otherUserIds: [] };
@@ -244,14 +260,15 @@ export default function plugin(bb: BbPluginApi): void {
   });
 
   // Only quiet threads get anything from this plugin: the tool, the skill, and
-  // the instructions. Other threads get an empty selection. bb reads this when
-  // a provider session starts, so turning quiet mode off removes all three
-  // from the thread's next session.
-  bb.agents.configure((context) =>
-    context.pluginMetadata[QUIET_KEY] === true
-      ? { tools: [TOOL_NAME], skills: [SKILL_NAME], instructions: quietInstructions(projectInstructions.get(context.project.id) ?? null) }
-      : { tools: [], skills: [] },
-  );
+  // the instructions, with the coordinator role in them when the thread has it.
+  // Other threads get an empty selection, whatever their role says. bb reads
+  // this when a provider session starts, so turning quiet mode or the role off
+  // changes the thread's next session.
+  bb.agents.configure((context) => {
+    if (context.pluginMetadata[QUIET_KEY] !== true) return { tools: [], skills: [] };
+    const role: Role = context.pluginMetadata[ROLE_KEY] === "coordinator" ? "coordinator" : "none";
+    return { tools: [TOOL_NAME], skills: [SKILL_NAME], instructions: quietInstructions(projectInstructions.get(context.project.id) ?? null, role) };
+  });
 
   bb.rpc.register(rpcContract, {
     feed: ({ threadId }) => feed(threadId),
@@ -268,6 +285,15 @@ export default function plugin(bb: BbPluginApi): void {
     async setQuiet({ threadId, quiet }) {
       await setQuiet(threadId, quiet);
       return { threadId, quiet };
+    },
+    async coordinatorThreads({ threadIds }) {
+      if (threadIds.length === 0) return { coordinator: [] };
+      const listed = await bb.sdk.threads.experimental_listPluginMetadata({ pluginId: bb.pluginId, threadIds });
+      return { coordinator: listed.threads.filter((entry) => entry.metadata[ROLE_KEY] === "coordinator").map((entry) => entry.threadId) };
+    },
+    async setRole({ threadId, role }) {
+      await setRole(threadId, role);
+      return { threadId, role };
     },
     answer: ({ threadId, messageId, option }) => answer(threadId, messageId, option),
   });
@@ -303,13 +329,21 @@ export default function plugin(bb: BbPluginApi): void {
     throw new PluginCliError("Give a project id", { code: "missing_project", hint: `bb ${CLI_NAME} instructions show --project <projectId>` });
   }
 
+  function parseRole(value: string): Role {
+    if (isRole(value)) return value;
+    throw new PluginCliError(`Unknown role "${value}"`, { code: "bad_role", hint: `Use one of: ${ROLES.join(", ")}` });
+  }
+
+  const roleNote =
+    "The agent gets the new role when its provider session next starts or resumes; a session already running keeps the instructions it started with.";
+
   const modeNote =
     "The agent gets send_user_message and the quiet-mode instructions when its session next starts; a session already running keeps what it started with, so use `bb quiet-orchestrator new` to start a thread quiet from its first turn.";
 
   bb.cli.register(
     defineCli({
       name: CLI_NAME,
-      summary: "Quiet threads: hide the agent's work and show only your messages and the messages it sends you",
+      summary: "Projects: coordinator threads that delegate to workers, and quiet threads that hide the agent's work and show only your messages and its reports",
       commands: {
         on: cliCommand({
           summary: "Turn quiet mode on for a thread",
@@ -322,9 +356,9 @@ export default function plugin(bb: BbPluginApi): void {
           },
         }),
         new: cliCommand({
-          summary: "Start a thread with quiet mode on from its first turn, in the same environment and provider as another thread",
+          summary: "Start a coordinator thread: quiet mode and the coordinator role on from its first turn, in the same environment and provider as another thread",
           description:
-            "Quiet mode reaches an agent when its session starts, so a thread created here has send_user_message from the first message. The new thread reuses the --like thread's environment and provider; it defaults to the thread running the command.",
+            "Quiet mode and the role reach an agent when its session starts, so a thread created here has send_user_message and the coordinator role from the first message. --role none starts a quiet thread with no role. The new thread reuses the --like thread's environment and provider; it defaults to the thread running the command.",
           positionals: [{ name: "prompt", description: "The first message", required: true, variadic: true }],
           options: {
             ...json,
@@ -332,8 +366,10 @@ export default function plugin(bb: BbPluginApi): void {
             title: { type: "string", description: "Thread title" },
             model: { type: "string", description: "Model id; defaults to the provider's default" },
             parent: { type: "boolean", description: "Make the --like thread its parent" },
+            role: { type: "string", description: "coordinator (default): delegate the work to worker threads and report outcomes; none: quiet mode only" },
           },
           async run(input, ctx) {
+            const role = parseRole(input.options.role ?? "coordinator");
             const like = await bb.sdk.threads.get({ threadId: threadOf(input.options.like, ctx.threadId) });
             if (like.environmentId === null) {
               throw new PluginCliError(`${like.id} has no environment to reuse`, { code: "no_environment", hint: "Pass --like with a thread that runs in a workspace" });
@@ -344,12 +380,13 @@ export default function plugin(bb: BbPluginApi): void {
               environment: { type: "reuse", environmentId: like.environmentId },
               providerId: like.providerId,
               prompt,
-              pluginMetadata: { [QUIET_KEY]: true },
+              pluginMetadata: role === "coordinator" ? { [QUIET_KEY]: true, [ROLE_KEY]: "coordinator" } : { [QUIET_KEY]: true },
               ...(input.options.title === undefined ? {} : { title: input.options.title }),
               ...(input.options.model === undefined ? {} : { model: input.options.model }),
               ...(input.options.parent === true ? { parentThreadId: like.id } : {}),
             });
-            return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify({ threadId: thread.id, quiet: true })}\n` : `Started quiet thread ${thread.id}\n` };
+            if (input.options.json) return { exitCode: 0, stdout: `${JSON.stringify({ threadId: thread.id, quiet: true, role })}\n` };
+            return { exitCode: 0, stdout: role === "coordinator" ? `Started coordinator thread ${thread.id}\n` : `Started quiet thread ${thread.id}\n` };
           },
         }),
         off: cliCommand({
@@ -405,6 +442,32 @@ export default function plugin(bb: BbPluginApi): void {
             const threadId = threadOf(input.options.thread, ctx.threadId);
             const answered = await answer(threadId, input.positionals.message, input.positionals.option);
             return { exitCode: 0, stdout: input.options.json ? `${JSON.stringify(answered)}\n` : `Answered ${answered.id}: ${input.positionals.option}\n` };
+          },
+        }),
+        "role show": cliCommand({
+          summary: "Print a thread's role: coordinator or none",
+          positionals: threadPositional,
+          options: json,
+          async run(input, ctx) {
+            const threadId = threadOf(input.positionals.thread, ctx.threadId);
+            const [role, quiet] = await Promise.all([roleOf(threadId), isQuiet(threadId)]);
+            if (input.options.json) return { exitCode: 0, stdout: `${JSON.stringify({ threadId, role, quiet })}\n` };
+            const note = role === "coordinator" && !quiet ? " (inactive: quiet mode is off, and the role applies only to quiet threads)" : "";
+            return { exitCode: 0, stdout: `${threadId}: role ${role}${note}\n` };
+          },
+        }),
+        "role set": cliCommand({
+          summary: "Set a thread's role: coordinator delegates the work to worker threads, none is quiet mode only",
+          positionals: [{ name: "role", description: "coordinator or none", required: true }, ...threadPositional],
+          options: json,
+          async run(input, ctx) {
+            const role = parseRole(input.positionals.role);
+            const threadId = threadOf(input.positionals.thread, ctx.threadId);
+            await setRole(threadId, role);
+            const quiet = await isQuiet(threadId);
+            if (input.options.json) return { exitCode: 0, stdout: `${JSON.stringify({ threadId, role, quiet })}\n` };
+            const note = role === "coordinator" && !quiet ? ` Quiet mode is off for this thread, and the role applies only to quiet threads: run \`bb ${CLI_NAME} on ${threadId}\`.` : "";
+            return { exitCode: 0, stdout: `Role of ${threadId} is ${role}. ${roleNote}${note}\n` };
           },
         }),
         "instructions show": cliCommand({

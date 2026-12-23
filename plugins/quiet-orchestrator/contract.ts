@@ -1,6 +1,7 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { KINDS, LIMITS, TONES } from "./channel.js";
+import { ROLES } from "./role.js";
 
 export const toneSchema = z.enum(TONES);
 
@@ -150,6 +151,14 @@ export const rpcContract = defineRpcContract({
   setQuiet: {
     input: threadTarget.extend({ quiet: z.boolean() }).strict(),
     output: z.object({ threadId: z.string(), quiet: z.boolean() }).strict(),
+  },
+  coordinatorThreads: {
+    input: z.object({ threadIds: z.array(z.string().min(1)).max(500) }).strict(),
+    output: z.object({ coordinator: z.array(z.string()) }).strict(),
+  },
+  setRole: {
+    input: threadTarget.extend({ role: z.enum(ROLES) }).strict(),
+    output: z.object({ threadId: z.string(), role: z.enum(ROLES) }).strict(),
   },
   answer: {
     input: threadTarget.extend({ messageId: z.string().min(1), option: z.string().min(1) }).strict(),

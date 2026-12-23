@@ -1,6 +1,28 @@
-# Quiet orchestrator
+# Projects (plugin id `quiet-orchestrator`)
 
-A thread mode for long-lived orchestrator threads whose timelines fill up with
+A coordinator thread with hidden work, in the spirit of Claude Projects: a
+chat that shows only reports, whose agent delegates the work to worker
+threads and hides the steps. It is two per-thread settings:
+
+- **Quiet mode** hides the agent's work (below).
+- **The coordinator role** gives a quiet thread's agent generic rules for any
+  project: delegate all hands-on work to child worker threads
+  (`bb thread spawn --parent-self`), one worker per coherent piece of work;
+  give each a self-contained prompt (goal, context and constraints, what done
+  means, how to verify, what not to do, report back once with
+  `bb thread tell`); authorise all phases up front; ask the user only for
+  real product decisions; verify before reporting done; send short,
+  outcome-first messages; ship finished work before taking on new requests;
+  archive finished workers; leave threads it did not spawn alone. The text is
+  in [role.ts](role.ts).
+
+`bb quiet-orchestrator new` starts a thread with both on. A project's
+standing instructions come after the role, so a project adds its own rules.
+The role is instructions only: bb gives plugins no way to deny an agent its
+built-in tools or veto a tool call before it runs, so nothing stops a
+coordinator from editing files itself if it ignores the rules.
+
+Quiet mode was built for long-lived orchestrator threads whose timelines fill up with
 tool calls, worker reports, and status prose. In a quiet thread the agent's
 work is hidden, and you see a clean conversation: your own messages and the
 messages the agent sends you with its `send_user_message` tool. **Show
@@ -29,7 +51,10 @@ matters.
 ## Use
 
 ```sh
-bb quiet-orchestrator new "Coordinate the 2.4 release" --title "Release orchestrator"
+bb quiet-orchestrator new "Coordinate the 2.4 release" --title "Release coordinator"
+bb quiet-orchestrator new --role none "..."  # quiet mode only
+bb quiet-orchestrator role set coordinator <threadId>   # or Thread menu → Turn on coordinator role
+bb quiet-orchestrator role show <threadId>
 bb quiet-orchestrator on <threadId>          # or Thread menu → Turn on quiet mode
 bb quiet-orchestrator instructions set "Delegate code changes to worker threads; report blockers at once."
 bb quiet-orchestrator messages <threadId>
@@ -50,9 +75,12 @@ messages, and lists every command.
 
 ## How it works
 
-- Quiet mode is `{ "quiet": true }` in the thread's metadata for this plugin.
-  `bb.agents.configure` gives such threads the tool, the skill, and the
-  instructions; other threads get nothing from this plugin. bb reads the
+- Quiet mode is `{ "quiet": true }` in the thread's metadata for this plugin,
+  and the coordinator role is `{ "role": "coordinator" }` beside it.
+  `bb.agents.configure` gives quiet threads the tool, the skill, and the
+  instructions (quiet-mode guidance, then the role when set, then the
+  project's instructions); other threads get nothing from this plugin,
+  whatever their role says. bb reads the
   selection when a provider session starts, so turning quiet mode off removes
   all three from the thread's next session.
 - Sent messages live in the plugin's key-value store, at most 300 per

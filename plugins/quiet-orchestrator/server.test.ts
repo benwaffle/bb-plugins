@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { TOOL_NAME } from "./channel.js";
 import type { Activity, Feed, UserMessage } from "./contract.js";
 import { MAX_PROMPTS, READS_PER_FEED } from "./feed.js";
+import { COORDINATOR_ROLE } from "./role.js";
 import plugin, { ACTIVITY_TIMEOUT_MS } from "./server.js";
 
 const THREAD = "thr_orch";
@@ -193,6 +194,49 @@ describe("agent configuration", () => {
     expect((await t.configure({ quiet: true })).instructions).not.toContain("Project instructions");
   });
 
+  it("gives a coordinator thread the quiet guidance, then the role, then the project's instructions", async () => {
+    const t = setup();
+    await t.cli("instructions", "set", "Run the linter before every commit.");
+    const coordinator = await t.configure({ quiet: true, role: "coordinator" });
+    expect(coordinator.tools.map((tool) => tool.name)).toEqual([TOOL_NAME]);
+    expect(coordinator.skills).toEqual(["quiet-orchestrator"]);
+    const text = coordinator.instructions ?? "";
+    const quietAt = text.indexOf("This thread is in quiet mode");
+    const roleAt = text.indexOf(COORDINATOR_ROLE);
+    const projectAt = text.indexOf("Run the linter before every commit.");
+    expect(quietAt).toBeGreaterThanOrEqual(0);
+    expect(roleAt).toBeGreaterThan(quietAt);
+    expect(projectAt).toBeGreaterThan(roleAt + COORDINATOR_ROLE.length);
+  });
+
+  it("keeps today's quiet instructions for a quiet thread with no role or another value", async () => {
+    const t = setup();
+    for (const metadata of [{ quiet: true }, { quiet: true, role: "none" }, { quiet: true, role: "Coordinator" }, { quiet: true, role: true }]) {
+      const quiet = await t.configure(metadata);
+      expect(quiet.tools.map((tool) => tool.name)).toEqual([TOOL_NAME]);
+      expect(quiet.instructions).toContain("This thread is in quiet mode");
+      expect(quiet.instructions).not.toContain("Coordinator role");
+    }
+  });
+
+  it("gives a coordinator thread with quiet mode off nothing", async () => {
+    const t = setup({ quiet: false });
+    const off = await t.configure({ role: "coordinator" });
+    expect(off.tools).toEqual([]);
+    expect(off.skills).toEqual([]);
+    expect(off.instructions).toBeNull();
+  });
+
+  it("names only real bb flags and the worker report channel in the role", () => {
+    expect(COORDINATOR_ROLE).toContain("bb thread spawn --project \"$BB_PROJECT_ID\" --parent-self");
+    expect(COORDINATOR_ROLE).toContain("--prompt-file");
+    expect(COORDINATOR_ROLE).toContain("bb thread tell <your thread id>");
+    expect(COORDINATOR_ROLE).toContain("bb thread list --parent-thread");
+    expect(COORDINATOR_ROLE).toContain("bb thread archive");
+    // Generic for any project: nothing about bb's own repository.
+    expect(COORDINATOR_ROLE).not.toMatch(/fork\/main|turbo|pnpm|bb-plugins/u);
+  });
+
   it("refuses instructions over the limit", async () => {
     const t = setup();
     const result = await t.cli("instructions", "set", "x".repeat(9_000));
@@ -308,7 +352,7 @@ describe("quiet mode switch", () => {
 
   it("starts a thread that is quiet from its first turn, in the --like thread's environment", async () => {
     const t = setup();
-    const result = await t.cli("new", "--title", "Orchestrator", "Coordinate", "the", "release");
+    const result = await t.cli("new", "--role", "none", "--title", "Orchestrator", "Coordinate", "the", "release");
     expect(result.stdout).toBe("Started quiet thread thr_new\n");
     expect(t.spawned).toMatchObject([
       {
@@ -320,6 +364,44 @@ describe("quiet mode switch", () => {
         title: "Orchestrator",
       },
     ]);
+    expect((t.spawned[0] as { pluginMetadata: Record<string, unknown> }).pluginMetadata).toEqual({ quiet: true });
+  });
+
+  it("starts a coordinator thread by default", async () => {
+    const t = setup();
+    const result = await t.cli("new", "Add", "a", "test");
+    expect(result.stdout).toBe("Started coordinator thread thr_new\n");
+    expect(t.spawned).toMatchObject([{ prompt: "Add a test", pluginMetadata: { quiet: true, role: "coordinator" } }]);
+    expect(JSON.parse((await t.cli("new", "--json", "x")).stdout)).toEqual({ threadId: "thr_new", quiet: true, role: "coordinator" });
+  });
+
+  it("refuses an unknown role", async () => {
+    const t = setup();
+    expect((await t.cli("new", "--role", "boss", "x")).exitCode).not.toBe(0);
+    expect((await t.cli("role", "set", "boss")).exitCode).not.toBe(0);
+    expect(t.spawned).toEqual([]);
+    expect(t.metadata.get(THREAD)).toEqual({ quiet: true });
+  });
+
+  it("sets and shows the role beside quiet mode, and quiet mode off and on keeps it", async () => {
+    const t = setup();
+    expect((await t.cli("role", "show")).stdout).toBe(`${THREAD}: role none\n`);
+    const set = await t.cli("role", "set", "coordinator");
+    expect(set.stdout).toContain(`Role of ${THREAD} is coordinator.`);
+    expect(set.stdout).toContain("session next starts or resumes");
+    expect(t.metadata.get(THREAD)).toEqual({ quiet: true, role: "coordinator" });
+
+    await t.cli("off");
+    expect(t.metadata.get(THREAD)).toEqual({ role: "coordinator" });
+    expect((await t.cli("role", "show")).stdout).toContain("inactive: quiet mode is off");
+    await t.cli("on");
+    expect(JSON.parse((await t.cli("role", "show", "--json")).stdout)).toEqual({ threadId: THREAD, role: "coordinator", quiet: true });
+
+    expect(await t.harness.callRpc("coordinatorThreads", { threadIds: [THREAD, "thr_other"] })).toEqual({ coordinator: [THREAD] });
+    await t.harness.callRpc("setRole", { threadId: THREAD, role: "none" });
+    expect(t.metadata.get(THREAD)).toEqual({ quiet: true });
+    expect((await t.cli("role", "set", "coordinator", "thr_other")).stdout).toContain("Quiet mode is off for this thread");
+    expect(t.metadata.get("thr_other")).toEqual({ role: "coordinator" });
   });
 });
 
