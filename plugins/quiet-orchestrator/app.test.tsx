@@ -4,7 +4,7 @@ import { useRpc } from "@get-bb/plugin-sdk/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { useLayoutEffect, useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, WorkingLine, newestScrollTop, rememberQuiet, resetQuietCache, workingText } from "./app.js";
+import { FeedView, MessageCard, PANE_ATTRIBUTE, PANE_CSS, QuietBar, feedColumn, hasWideContent, WorkingLine, newestScrollTop, rememberQuiet, resetQuietCache, workingText } from "./app.js";
 import type { Feed, UserMessage, rpcContract } from "./contract.js";
 
 afterEach(cleanup);
@@ -404,5 +404,42 @@ describe("QuietBar before the feed loads", () => {
     const again = renderSlot({ component: Pane }, { threadId: "thr_1" }, { rpc: { feed: never } as never });
     expect(again.getByText("Kept from last time")).toBeTruthy();
     expect(again.container.querySelector("[data-quiet-orchestrator-load]")).toBeNull();
+  });
+});
+
+describe("wide content", () => {
+  it("finds tables and fenced code blocks, not stray pipes", () => {
+    expect(hasWideContent("| a | b |\n|---|:--:|\n| 1 | 2 |")).toBe(true);
+    expect(hasWideContent("a | b\n--- | ---\n1 | 2")).toBe(true);
+    expect(hasWideContent("Run:\n```sh\nls\n```")).toBe(true);
+    expect(hasWideContent("Done, `a | b` piped.\n\n---\n")).toBe(false);
+    expect(hasWideContent("Done.")).toBe(false);
+  });
+
+  it("gives a bubble with a table the column's width and keeps prose at a reading width", () => {
+    const table: UserMessage = { id: "qm_t", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "| a | b |\n|---|---|\n| 1 | 2 |" };
+    const prose: UserMessage = { id: "qm_p", threadId: "thr_1", createdAt: 0, kind: "markdown", text: "Done." };
+    const wide = renderSlot({ component: Card }, { message: table }, { rpc: {} as never });
+    const wideArticle = wide.container.querySelector<HTMLElement>("[data-quiet-orchestrator-message]");
+    expect(wideArticle?.className).toContain("w-full");
+    expect(wideArticle?.style.maxWidth).toBe("");
+    wide.unmount();
+    const narrow = renderSlot({ component: Card }, { message: prose }, { rpc: {} as never });
+    const narrowArticle = narrow.container.querySelector<HTMLElement>("[data-quiet-orchestrator-message]");
+    expect(narrowArticle?.hasAttribute("data-wide")).toBe(false);
+    expect(narrowArticle?.style.maxWidth).toBe("min(85%, 44rem)");
+    narrow.unmount();
+  });
+});
+
+describe("feedColumn", () => {
+  it("widens bb's column to the stage, centred on it, up to the reading maximum", () => {
+    expect(feedColumn(1000, 116, 768)).toEqual({ left: 8, width: 984 });
+    expect(feedColumn(2000, 616, 768)).toEqual({ left: 450, width: 1100 });
+  });
+
+  it("never narrows bb's column or leaves the stage", () => {
+    expect(feedColumn(600, 0, 600)).toEqual({ left: 0, width: 600 });
+    expect(feedColumn(1200, 0, 768)).toEqual({ left: 0, width: 1100 });
   });
 });
