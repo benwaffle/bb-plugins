@@ -65,7 +65,7 @@
     "@types/node": "^26.6.12",
     "bb-app": "0.52.0",
     "cron-parser": "^5.10.7",
-    "typescript": "^5.7.0",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
